@@ -5,7 +5,7 @@ shared formatter, pre-commit, docgate checks and flake scaffolding
 ## Usage
 
 ```nix
-inputs.<flake> { devShellConfig, flakeInputs, formatterConfig, inputs, preCommitHooks, systems }
+inputs.<flake> { devShellConfig, flakeInputs, formatterConfig, inputs, nixpkgs, preCommitHooks, prefix, systems }
 ```
 
 *Type:* function
@@ -16,7 +16,9 @@ inputs.<flake> { devShellConfig, flakeInputs, formatterConfig, inputs, preCommit
 - `flakeInputs` (`*attribute set*`): settings of the flake-inputs gate, whose ignore list names inputs allowed to resolve outside the repository
 - `formatterConfig` (`*attribute set*`): evalModule-shaped treefmt configuration merged into the canonical formatter
 - `inputs` (`*attribute set*`): the client flake's inputs, which the mixin reads for the client's own outputs and nixpkgs
+- `nixpkgs` (`*attribute set*`): nixpkgs configuration handed to blueprint, so a client pins overlays or config exactly as it would with blueprint itself
 - `preCommitHooks` (`*function that evaluates to a(n) (attribute set)*`): function of the system's package set returning git-hooks definitions merged into the pre-commit hook set
+- `prefix` (`*null or absolute path or string*`): subdirectory of the client flake that holds the sources, as blueprint's `prefix`
 - `systems` (`*list of string*`): systems the mixin emits outputs for, empty when the client states none
 
 Mixes the shared formatter, pre-commit hook set, documentation gate, checks and development shell into a client flake.
@@ -43,6 +45,7 @@ Mixes the shared formatter, pre-commit hook set, documentation gate, checks and 
 - [flake-inputs](checks/README.md#flake-inputs) — Fails a flake whose flake.lock pins a path input that resolves outside the repository.
 - [formatter-config](checks/README.md#formatter-config) — Checks that an evalModule-shaped formatterConfig is merged into the canonical formatter and that the pre-commit hook runs the resulting formatter.
 - [messages](checks/README.md#messages) — Checks that an assertion message names a declared option and states both the expectation and the fix.
+- [mixin-arguments](checks/README.md#mixin-arguments) — Asserts the mixin accepts blueprint's argument set: `prefix`, `nixpkgs` and a `systems` default.
 - [pre-commit](checks/README.md#pre-commit) — Runs treefmt through this flake's formatter, plus deadnix, statix and pedantix.
 - [pre-commit-tracked-tree](checks/README.md#pre-commit-tracked-tree) — Checks that the jail hook copies only tracked files, so untracked secrets never reach the Nix store.
 - [readme](checks/README.md#readme) — Fails when a committed README differs from the generated documentation, or when README.md and checks/README.md disagree about a check.

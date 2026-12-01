@@ -386,7 +386,7 @@ lib.internal.gate.docs { checks, flake, pkgs, root }
 
 Fails evaluation when the documentation of a flake is incomplete, so a repository can make its documentation a check instead of a convention.
 
-*Source:* [lib/default.nix:2001](default.nix)
+*Source:* [lib/default.nix:2011](default.nix)
 
 ### flakeInputs
 
@@ -404,7 +404,7 @@ lib.internal.gate.flakeInputs { ignore, pkgs, root }
 
 Fails a flake whose flake.lock pins a path input that resolves outside the repository, because such a flake builds only where that path exists.
 
-*Source:* [lib/default.nix:2025](default.nix)
+*Source:* [lib/default.nix:2035](default.nix)
 
 ### readme
 
@@ -435,7 +435,7 @@ lib.internal.gate.readme { apps, checks, configurations, description, flake, for
 
 Fails when a committed README differs from the generated documentation, or when README.md and checks/README.md disagree about a check.
 
-*Source:* [lib/default.nix:2045](default.nix)
+*Source:* [lib/default.nix:2055](default.nix)
 
 ## message
 
@@ -457,7 +457,7 @@ lib.internal.message.assertion { at, condition, expected, fix, violation }
 
 Builds an assertion record whose message states the violation, what was expected and how to fix it.
 
-*Source:* [lib/default.nix:2163](default.nix)
+*Source:* [lib/default.nix:2173](default.nix)
 
 ### problems
 
@@ -474,7 +474,7 @@ lib.internal.message.problems { assertions, options }
 
 Reports assertion messages that do not name a declared option, or that omit the expected value and the fix.
 
-*Source:* [lib/default.nix:2191](default.nix)
+*Source:* [lib/default.nix:2201](default.nix)
 
 ## section
 
@@ -494,7 +494,7 @@ lib.internal.section.group { body, sections, title }
 
 Groups child sections under one title, for a part of the document that is itself not a usable thing.
 
-*Source:* [lib/default.nix:2367](default.nix)
+*Source:* [lib/default.nix:2377](default.nix)
 
 ### make
 
@@ -524,7 +524,7 @@ lib.internal.section.make { arguments, body, bodyFile, description, documented, 
 
 One documented thing: what it is, how to call or import it, what its arguments are and any child sections.
 
-*Source:* [lib/default.nix:2387](default.nix)
+*Source:* [lib/default.nix:2397](default.nix)
 
 ### render
 
@@ -542,7 +542,7 @@ lib.internal.section.render { depth, fromDir, s }
 
 Renders a list of sections into a README derivation.
 
-*Source:* [lib/default.nix:2455](default.nix)
+*Source:* [lib/default.nix:2465](default.nix)
 
 ### tests
 
@@ -558,7 +558,7 @@ lib.internal.section.tests { tests }
 
 Renders the test links of a section: a markdown link when the check is documented, plain text when it is not.
 
-*Source:* [lib/default.nix:2475](default.nix)
+*Source:* [lib/default.nix:2485](default.nix)
 
 ### write
 
@@ -578,7 +578,7 @@ lib.internal.section.write { description, fromDir, name, pkgs, sections }
 
 Writes one document: a heading, the statement of purpose, and the sections rendered in order.
 
-*Source:* [lib/default.nix:2485](default.nix)
+*Source:* [lib/default.nix:2495](default.nix)
 
 ## shells
 
@@ -598,5 +598,5 @@ lib.internal.shells.dev { devShellConfig, pkgs, preCommit }
 
 Shell environment carrying the formatter's packages and its shell hook.
 
-*Source:* [lib/default.nix:2550](default.nix)
+*Source:* [lib/default.nix:2560](default.nix)
 

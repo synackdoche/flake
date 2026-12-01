@@ -86,6 +86,18 @@ Checks that an assertion message names a declared option and states both the exp
 
 *Source:* [checks/messages.nix](messages.nix)
 
+## mixin-arguments
+
+```sh
+nix build .#checks.x86_64-linux.mixin-arguments
+```
+
+*Type:* derivation
+
+Asserts the mixin accepts blueprint's argument set: `prefix`, `nixpkgs` and a `systems` default.
+
+*Source:* [checks/mixin-arguments.nix](mixin-arguments.nix)
+
 ## pre-commit
 
 ```sh

@@ -75,9 +75,17 @@
           description = "the client flake's inputs, which the mixin reads for the client's own outputs and nixpkgs";
           type = lib.types.attrs;
         };
+        nixpkgs = {
+          description = "nixpkgs configuration handed to blueprint, so a client pins overlays or config exactly as it would with blueprint itself";
+          type = lib.types.attrs;
+        };
         preCommitHooks = {
           description = "function of the system's package set returning git-hooks definitions merged into the pre-commit hook set";
           type = lib.types.functionTo lib.types.attrs;
+        };
+        prefix = {
+          description = "subdirectory of the client flake that holds the sources, as blueprint's `prefix`";
+          type = lib.types.nullOr (lib.types.either lib.types.path lib.types.str);
         };
         systems = {
           description = "systems the mixin emits outputs for, empty when the client states none";
@@ -91,8 +99,12 @@
           devShellConfig ? { },
           flakeInputs ? { },
           formatterConfig ? { },
+          nixpkgs ? {
+            config = { };
+          },
           preCommitHooks ? (_: { }),
-          systems ? [ ],
+          prefix ? null,
+          systems ? inputs.systems or baseSystems,
         }:
         let
           inherit (inputs) self;
@@ -155,7 +167,14 @@
                 });
               packages.docs = (generated.packages.${system} or { }).docs or docs;
             };
-          generated = blueprint { inherit inputs systems; };
+          generated = blueprint {
+            inherit
+              inputs
+              nixpkgs
+              prefix
+              systems
+              ;
+          };
           hasOwnFormatter = builtins.pathExists (self.outPath + "/formatter.nix");
         in
         generated

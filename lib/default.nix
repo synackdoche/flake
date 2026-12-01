@@ -1958,7 +1958,17 @@ let
                   echo "stale: $committedFile (this flake does not generate it; delete it with: rm $committedFile)" >&2
                   status=1
                 fi
-              done < <(cd "${root}" && find . -iname '*readme*.md' -not -path './.git/*' -print0)
+              done < <(
+                cd "${root}" && find . -iname '*readme*.md' -not -path './.git/*' -print0 \
+                  | while IFS= read -r -d "" found; do
+                    nested="''${found#./}"
+                    top="''${nested%%/*}"
+                    if [ "$top" != "$nested" ] && [ -f "$top/flake.nix" ]; then
+                      continue
+                    fi
+                    printf '%s\0' "$found"
+                  done
+              )
               if [ -d "${root}/checks" ] && [ -f "${root}/checks/README.md" ]; then
                 while IFS= read -r -d "" source; do
                   checkName=$(basename "$source" .nix)

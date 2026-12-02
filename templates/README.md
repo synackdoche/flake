@@ -2,6 +2,8 @@
 
 SYNACKDOCHE GAMES - Base Flake — templates
 
+<a id="minimal"></a>
+
 ## minimal
 
 ```sh

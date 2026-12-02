@@ -465,6 +465,7 @@ let
     {
       assertion =
         renderedNested == [
+          "printf '%s\n\n' '<a id=\"probe\"></a>' >> $out/README.md"
           "printf '%s\n\n' '### probe' >> $out/README.md"
           "printf '```%s\n%s\n```\n\n' sh 'nix run .#probe' >> $out/README.md"
           "printf '*Type:* %s\n\n' template >> $out/README.md"

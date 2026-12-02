@@ -19,16 +19,20 @@ let
       message = "a devShellConfig package is merged into the default development shell, not into a shell built without it";
     }
     {
-      assertion = lib.hasInfix hook mergedHook;
-      message = "the default development shell keeps the shell hook the pre-commit check states";
+      assertion = lib.hasInfix "core.hooksPath" mergedHook;
+      message = "the default development shell carries git-hooks' installer, so entering it is all a clone needs";
     }
     {
       assertion = lib.hasInfix "export PROBE=1" mergedHook && !(lib.hasInfix "export PROBE=1" plainHook);
       message = "a devShellConfig shellHook is merged into the default development shell, not into a shell built without it";
     }
     {
-      assertion = plainHook == hook && names plain.buildInputs == names preCommit.enabledPackages;
-      message = "a client that states no devShellConfig gets the base shell unchanged";
+      assertion =
+        lib.subtractLists (names plain.buildInputs) (names preCommit.enabledPackages) == [ ]
+        && lib.hasInfix "core.hooksPath" plainHook
+        && !(lib.hasInfix "prek uninstall" plainHook)
+        && !(lib.hasInfix "nix-store --add-root" plainHook);
+      message = "a client that states no devShellConfig gets the hook path pointed at the flake, and nothing that rewrites .git/hooks";
     }
   ];
   dev = inputs.self.lib.internal.shells.dev;
@@ -53,7 +57,6 @@ let
       { assertions = assertionList; }
     ];
   };
-  hook = builtins.unsafeDiscardStringContext preCommit.shellHook;
   merged = dev {
     inherit pkgs preCommit;
     devShellConfig = {

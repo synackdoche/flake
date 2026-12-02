@@ -313,7 +313,7 @@ in
       || fail "pre-commit-hooks: the hook a client includes is not merged into the default hook set: $enabled"
     pass "a client's preCommitHooks are merged into the default hook set alongside the docs and treefmt hooks"
 
-    nix develop .#default --command pre-commit run probe --all-files > "$work/hooks-run.log" 2>&1 \
+    nix develop .#default --command sh -c 'pre-commit run -c "$PRE_COMMIT_CONFIG" probe --all-files' > "$work/hooks-run.log" 2>&1 \
       || fail "pre-commit-hooks: pre-commit did not run the included hook: $(tail -5 \"$work/hooks-run.log\")"
     [ -f .probe-ran ] || fail "pre-commit-hooks: pre-commit reported success without running the included hook"
     pass "pre-commit runs the hook a client includes, not only the hooks this flake defines"
@@ -356,8 +356,8 @@ in
       || fail "the client's default devShell does not evaluate"
     echo "$shellHook" | grep -q 'DEVSHELL_PROBE=1' \
       || fail "a client's devShellConfig shellHook is not merged into its default devShell: $shellHook"
-    echo "$shellHook" | grep -q 'git-hooks' \
-      || fail "a client's devShellConfig replaced the pre-commit shell hook instead of merging with it: $shellHook"
+    echo "$shellHook" | grep -q 'core.hooksPath' \
+      || fail "a client's devShellConfig hook replaced git-hooks' installer instead of merging with it: $shellHook"
     shellInputs=$(nix eval --json ".#devShells.$system.default.buildInputs" --apply 'ps: map (p: p.name) ps' 2>/dev/null) \
       || fail "the client's default devShell states no buildInputs"
     echo "$shellInputs" | grep -q 'treefmt' \

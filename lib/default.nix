@@ -1899,48 +1899,45 @@ let
             url ? "",
           }:
           let
-            documentation' = documentation.build {
+            checks' = (builtins.removeAttrs checks [ "readme" ]) // {
+              readme.meta.description = readmeDescription;
+            };
+            docsTree = documentation.build {
               inherit
                 pkgs
+                description
                 root
                 system
-                description
-                requireInternalDocumentation
                 apps
-                checks
                 configurations
                 flake
-                internalLibrary
                 formatter
+                internalLibrary
                 library
                 modules
                 packages
+                requireInternalDocumentation
                 templates
                 url
                 ;
+              checks = checks';
             };
+            readmeDescription = readmeGateDescription;
           in
           pkgs.stdenv.mkDerivation {
             buildCommand = ''
               result="$out"
               out="$TMPDIR/generated"
               mkdir -p "$out"
-              install -m 644 ${documentation'.root}/README.md "$out/README.md"
+              install -m 644 ${docsTree.root}/README.md "$out/README.md"
               ${lib.concatMapStrings (
                 entry: "install -D -m 644 ${entry.doc}/README.md \"$out/${entry.relative}\"\n"
-              ) documentation'.files}
+              ) docsTree.files}
               status=0
-              strip_checks() {
-                awk 'BEGIN { skip = 0 } /^## Checks$/ { skip = 1; next } skip == 1 && /^## / { skip = 0 } skip == 0 { print }' "$1"
-              }
               while IFS= read -r -d "" found; do
                 file="''${found#./}"
                 hint="nix run .#docs"
                 committed="${root}/$file"
-                if [ "$file" = "README.md" ] && [ -f "$committed" ]; then
-                  strip_checks "$committed" > "$TMPDIR/committed.md"
-                  committed="$TMPDIR/committed.md"
-                fi
                 if [ ! -f "${root}/$file" ]; then
                   echo "missing: $file (create it with: $hint)" >&2
                   status=1
@@ -2001,7 +1998,7 @@ let
               fi
               touch "$result"
             '';
-            meta.description = "Fails when a committed README differs from the generated documentation, or when README.md and checks/README.md disagree about a check.";
+            meta.description = readmeGateDescription;
             name = "readme-gate";
           };
       in
@@ -2119,7 +2116,7 @@ let
                 type = lib.types.str;
               };
             };
-            description = "Fails when a committed README differs from the generated documentation, or when README.md and checks/README.md disagree about a check.";
+            description = readmeGateDescription;
           };
         };
       };
@@ -2278,6 +2275,7 @@ let
             fromDir ? "",
           }:
           let
+            anchor = "<a id=\"${s.title}\"></a>";
             esc = lib.escapeShellArg;
             head = "${lib.concatStringsSep "" (lib.genList (_: "#") depth)} ${s.title}";
             sourceLink =
@@ -2287,7 +2285,10 @@ let
                 sourcePath;
             sourcePath = s.source.path or s.source.file;
           in
-          [ "printf '%s\n\n' ${esc head} >> $out/README.md" ]
+          [
+            "printf '%s\n\n' ${esc anchor} >> $out/README.md"
+            "printf '%s\n\n' ${esc head} >> $out/README.md"
+          ]
           ++ lib.optionals (s.usage != "") [
             "printf '```%s\n%s\n```\n\n' ${esc s.language} ${esc s.usage} >> $out/README.md"
           ]
@@ -2532,8 +2533,17 @@ let
               modules = [
                 {
                   config = {
-                    inherit (preCommit) shellHook;
-                    buildInputs = preCommit.enabledPackages;
+                    buildInputs = preCommit.enabledPackages ++ [ preCommit.config.package ];
+                    shellHook = ''
+                      export PRE_COMMIT_CONFIG="${preCommit.config.configFile}"
+                      hooks="${hookDir { inherit pkgs preCommit; }}"
+                      if ${lib.getExe pkgs.gitMinimal} rev-parse --git-dir > /dev/null 2>&1; then
+                        current="$(${lib.getExe pkgs.gitMinimal} config --local --get core.hooksPath 2>/dev/null || true)"
+                        if [ "$current" != "$hooks" ]; then
+                          ${lib.getExe pkgs.gitMinimal} config --local core.hooksPath "$hooks"
+                        fi
+                      fi
+                    '';
                   };
                   options = {
                     buildInputs = lib.mkOption {
@@ -2553,6 +2563,16 @@ let
           pkgs.mkShell {
             inherit (evaluated.config) buildInputs shellHook;
           };
+        hookDir =
+          { pkgs, preCommit }:
+          pkgs.runCommand "pre-commit-hooks" { } ''
+            mkdir -p $out
+            cat > $out/pre-commit <<'SH'
+            #!/bin/sh
+            exec ${preCommit.config.package}/bin/prek hook-impl --config ${preCommit.config.configFile} --hook-dir "$(dirname "$0")" --hook-type=pre-commit -- "$@"
+            SH
+            chmod +x $out/pre-commit
+          '';
       in
       {
         dev = {
@@ -2668,7 +2688,7 @@ let
         in
         lib.concatStringsSep "\n\n" (
           lib.filter (part: part != "") [
-            "${heading} ${lib.concatStringsSep "." path}"
+            "<a id=\"option-${lib.concatStringsSep "." path}\"></a>\n${heading} ${lib.concatStringsSep "." path}"
             (option.description or "")
             "*Type:* ${option.type.description or "value"}"
             default
@@ -2682,6 +2702,7 @@ let
   optionsDoc =
     pkgs: depth: options:
     pkgs.writeText "options.md" (optionMarkdown depth options);
+  readmeGateDescription = "Fails when a committed README differs from the generated documentation, or when README.md and checks/README.md disagree about a check.";
   renderPath = path: lib.concatStringsSep "." path;
   renderTestLinks =
     { tests }:

@@ -2,6 +2,8 @@
 
 SYNACKDOCHE GAMES - Base Flake — modules
 
+<a id="meta-options"></a>
+
 ## meta-options
 
 ```nix
@@ -14,8 +16,11 @@ Declares the module metadata options the documentation pipeline reads, so a modu
 
 *Source:* [modules/nixos/meta-options.nix](nixos/meta-options.nix)
 
+<a id="Options"></a>
+
 ### Options
 
+<a id="option-meta.description"></a>
 #### meta.description
 
 Summary the documentation pipeline shows as the module's heading description.
@@ -24,6 +29,7 @@ Summary the documentation pipeline shows as the module's heading description.
 
 **Internal.**
 
+<a id="option-meta.example"></a>
 #### meta.example
 
 Worked configuration the documentation pipeline renders under the module and checks against the module's declared options.
@@ -32,6 +38,8 @@ Worked configuration the documentation pipeline renders under the module and che
 
 **Internal.**
 
+
+<a id="example"></a>
 
 ### example
 

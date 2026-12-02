@@ -136,7 +136,7 @@
                   readme = own.lib.internal.gate.readme (
                     own.lib.internal.flake.args {
                       inherit pkgs;
-                      checks = { };
+                      checks = self.checks.${system} or { };
                       flake = self;
                       root = self.outPath;
                     }

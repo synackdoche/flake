@@ -52,6 +52,7 @@ let
     "check-mode"
     "gate"
     "pre-commit-hooks"
+    "referenced-readmes"
     "template"
   ];
 in

@@ -38,6 +38,7 @@
         gate = jailed "gate";
         meta-dedupe = jailed "meta-dedupe";
         pre-commit-hooks = jailed "pre-commit-hooks";
+        referenced-readmes = jailed "referenced-readmes";
         template = jailed "template";
       };
     };

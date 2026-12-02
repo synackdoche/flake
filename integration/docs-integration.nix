@@ -318,6 +318,65 @@ in
     [ -f .probe-ran ] || fail "pre-commit-hooks: pre-commit reported success without running the included hook"
     pass "pre-commit runs the hook a client includes, not only the hooks this flake defines"
   '';
+  referenced-readmes = suite "referenced-readmes" ''
+    mkdir "$work/referenced"
+    cd "$work/referenced"
+    nix flake init -t "$repo#minimal" > /dev/null 2>&1 || fail "referenced-readmes: could not instantiate the minimal template"
+    sed -i "s|url = \"github:synackdoche/flake\";|url = \"path:$repo\";|" flake.nix
+    sed -i 's|      inherit inputs;|      inherit inputs;\n      referencedDocs = { domain = { description = "Some description about domain."; path = ./docs/README.md; }; };|' flake.nix
+    sed -i 's|      inherit inputs;|      inherit inputs;\n      flakeInputs.ignore = [ "synackdoche-flake" ];|' flake.nix
+    mkdir -p docs packages
+    printf '# Domain notes\n' > docs/README.md
+    printf '# Usage\n' > packages/USAGE-readme.md
+    cp "$repo/integration/fixtures/referenced-readmes/thing.nix" packages/thing.nix
+    git init -q
+    git add -A
+    rm -f flake.lock
+    nix flake lock > "$work/referenced-lock.log" 2>&1 || fail "referenced-readmes: could not lock: $(tail -3 "$work/referenced-lock.log")"
+
+    nix run .#docs > "$work/referenced-docs.log" 2>&1 || fail "referenced-readmes: the docs app failed: $(tail -3 "$work/referenced-docs.log")"
+    grep -qx '## Additional Documentation' README.md \
+      || fail "referenced-readmes: the root README has no Additional Documentation section"
+    grep -qxF -- '- [domain](docs/README.md) — Some description about domain.' README.md \
+      || fail "referenced-readmes: the root README does not link the referenced README by name and path with its description"
+    pass "a referenced README is linked by name and path from the root README, followed by its description"
+    grep -q 'USAGE-readme.md' README.md \
+      && fail "referenced-readmes: a package's meta.referencedDocs is linked from the root instead of the package's README"
+    grep -qx '### Additional Documentation' packages/README.md \
+      || fail "referenced-readmes: packages/README.md has no Additional Documentation section under the package"
+    grep -qxF -- '- [usage](USAGE-readme.md) — How to use the package' packages/README.md \
+      || fail "referenced-readmes: a package's meta.referencedDocs is not linked from its README with a path relative to that README"
+    pass "a package's meta.referencedDocs is linked under the package, with a path relative to packages/README.md"
+
+    git add -A
+    commit "generated documentation"
+    nix build --no-link ".#checks.$system.readme" > "$work/referenced-pass.log" 2>&1 \
+      || fail "referenced-readmes: the readme gate rejects a referenced README: $(tail -3 "$work/referenced-pass.log")"
+    pass "the readme gate accepts a referenced README that is not generated"
+
+    mkdir -p docs/other
+    printf '# Other\n' > docs/other/README.md
+    git add -A
+    commit "add an unreferenced README"
+    if nix build --no-link ".#checks.$system.readme" > "$work/referenced-stray.log" 2>&1; then
+      fail "referenced-readmes: the readme gate accepted an unreferenced README"
+    fi
+    grep -q 'stale: docs/other/README.md' "$work/referenced-stray.log" \
+      || fail "referenced-readmes: an unreferenced README is not named: $(tail -3 "$work/referenced-stray.log")"
+    pass "the readme gate still fails on a README that is neither generated nor referenced"
+
+    git rm -q -r docs/other
+    commit "drop the unreferenced README"
+    sed -i '/referencedDocs = /d' flake.nix
+    git add -A
+    commit "unreference the domain notes"
+    if nix build --no-link ".#checks.$system.readme" > "$work/referenced-dropped.log" 2>&1; then
+      fail "referenced-readmes: the readme gate accepted a README removed from referencedDocs"
+    fi
+    grep -q 'stale: docs/README.md' "$work/referenced-dropped.log" \
+      || fail "referenced-readmes: a dropped reference is not reported: $(tail -3 "$work/referenced-dropped.log")"
+    pass "dropping a reference makes the readme gate fail on that README again"
+  '';
   template = suite "template" ''
     mkdir "$work/client"
     cd "$work/client"

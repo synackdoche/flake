@@ -183,6 +183,11 @@ let
       example = ownMeta "example";
       names = builtins.attrNames scoped;
       options = scoped;
+      referencedDocs =
+        let
+          declared = ownMeta "referencedDocs";
+        in
+        if declared == null then { } else declared;
     };
   descriptionBody =
     description:
@@ -581,6 +586,7 @@ let
             library ? { },
             modules ? { },
             packages ? { },
+            referencedDocs ? [ ],
             requireInternalDocumentation ? false,
             templates ? { },
             url ? "",
@@ -602,6 +608,7 @@ let
                 library
                 modules
                 packages
+                referencedDocs
                 templates
                 url
                 ;
@@ -678,6 +685,10 @@ let
                 description = "nixpkgs package set used to render option documentation";
                 type = lib.types.attrs;
               };
+              referencedDocs = {
+                description = "normalized { name, description, path } entries for hand-written documentation linked from the root README";
+                type = lib.types.listOf lib.types.attrs;
+              };
               requireInternalDocumentation = {
                 description = "whether an internal export must state meta.description too, false when the internal surface may stay opaque";
                 type = lib.types.bool;
@@ -710,6 +721,7 @@ let
           section.make {
             description = app.meta.description or "";
             language = "sh";
+            referencedDocs = app.meta.referencedDocs or { };
             title = name;
             type = "app";
             usage = "nix run .#${name}";
@@ -723,6 +735,7 @@ let
           section.make {
             description = check.meta.description or "";
             language = "sh";
+            referencedDocs = check.meta.referencedDocs or { };
             title = name;
             type = "derivation";
             usage = "nix build .#checks.${system}.${name}";
@@ -790,6 +803,7 @@ let
             documented = declared != null && declared ? description;
             kind = "function";
             language = "nix";
+            referencedDocs = if declared == null then { } else declared.referencedDocs or { };
             source = position;
             title = name;
             type = "function";
@@ -805,6 +819,7 @@ let
           section.make {
             description = (package.meta or { }).description or "";
             language = "sh";
+            referencedDocs = (package.meta or { }).referencedDocs or { };
             tests = map (test: {
               inherit test;
               documented = lib.elem test checks;
@@ -828,6 +843,7 @@ let
           section.make {
             description = template.description or "";
             language = "sh";
+            referencedDocs = (template.meta or { }).referencedDocs or { };
             title = name;
             type = "template";
             usage = "nix flake init -t ${if url == "" then "." else url}#${name}";
@@ -850,6 +866,7 @@ let
             documented = declared != null && declared ? description;
             kind = "value";
             language = "nix";
+            referencedDocs = if declared == null then { } else declared.referencedDocs or { };
             source = position;
             title = name;
             type =
@@ -1043,6 +1060,7 @@ let
             library ? { },
             modules ? { },
             packages ? { },
+            referencedDocs ? [ ],
             requireInternalDocumentation ? false,
             templates ? { },
             url ? "",
@@ -1156,6 +1174,8 @@ let
               && !(lib.hasPrefix "pkgs-" checkName)
             ) checks;
             documentedPackages = lib.filterAttrs (_name: package: !(package.meta.internal or false)) packages;
+            escapeLinkTarget = text: lib.replaceStrings [ "\\" "(" ")" ] [ "\\\\" "\\(" "\\)" ] text;
+            escapeLinkText = text: lib.replaceStrings [ "\\" "[" "]" ] [ "\\\\" "\\[" "\\]" ] text;
             exportsOf = surface: lib.sort (a: b: a < b) (builtins.attrNames surface);
             files = map (group: {
               inherit (group) relative;
@@ -1275,6 +1295,38 @@ let
                   // {
                     entries =
                       let
+                        attached =
+                          entry:
+                          let
+                            docs = lib.mapAttrsToList (name: doc: {
+                              inherit name;
+                              description = doc.description or "";
+                              path = relativeOf doc.path;
+                            }) (entry.referencedDocs or { });
+                          in
+                          entry
+                          // {
+                            referencedDocs = docs;
+                            sections =
+                              entry.sections
+                              ++ lib.optional (docs != [ ]) (
+                                section.group {
+                                  body = lib.concatStringsSep "\n" (
+                                    map (
+                                      doc:
+                                      "- [${escapeLinkText doc.name}](${escapeLinkTarget (relativize fromDir doc.path)})"
+                                      + lib.optionalString (doc.description != "") " — ${firstLine doc.description}"
+                                    ) docs
+                                  );
+                                  title = "Additional Documentation";
+                                }
+                              );
+                          };
+                        fromDir =
+                          let
+                            parent = lib.dirOf group.relative;
+                          in
+                          if parent == "." then "" else parent;
                         injected =
                           if group ? kind then
                             map (
@@ -1286,8 +1338,9 @@ let
                             ) group.entries
                           else
                             group.entries;
+                        sorted = if group.unsorted or false then injected else lib.sort (a: b: a.title < b.title) injected;
                       in
-                      if group.unsorted or false then injected else lib.sort (a: b: a.title < b.title) injected;
+                      map attached sorted;
                   }
                 ) declared
               );
@@ -1378,6 +1431,7 @@ let
                     ) failures;
               in
               section.make {
+                inherit (info) referencedDocs;
                 description = if info.description != "" then info.description else summary info;
                 language = "nix";
                 problems = inspectExample;
@@ -1404,14 +1458,43 @@ let
                 type = "NixOS module";
                 usage = "imports = [ inputs.<flake>.nixosModules.${moduleName} ];";
               };
+            referencedGroup =
+              fromDir: entries:
+              lib.optional (entries != [ ]) (
+                section.group {
+                  body = lib.concatStringsSep "\n" (
+                    map (
+                      entry:
+                      "- [${escapeLinkText entry.name}](${
+                        escapeLinkTarget (if fromDir == "" then entry.path else lib.removePrefix "${fromDir}/" entry.path)
+                      })"
+                      + lib.optionalString (entry.description != "") " — ${firstLine entry.description}"
+                    ) entries
+                  );
+                  title = "Additional Documentation";
+                }
+              );
             relativeOf =
               file:
               if lib.hasPrefix (toString root + "/") (toString file) then
                 lib.removePrefix (toString root + "/") (toString file)
               else
                 toString file;
+            relativize =
+              fromDir: path:
+              if fromDir == "" then
+                path
+              else if lib.hasPrefix (fromDir + "/") path then
+                lib.removePrefix (fromDir + "/") path
+              else
+                lib.concatStrings (
+                  lib.genList (_: "../") (lib.length (lib.filter (part: part != "") (lib.splitString "/" fromDir)))
+                )
+                + path;
+            rootReferenced = referencedDocs;
             sections =
-              functorSection
+              referencedGroup "" rootReferenced
+              ++ functorSection
               ++ groupSummaryOf "Templates"
               ++ groupSummaryOf "Apps"
               ++ groupSummaryOf "Systems"
@@ -1477,6 +1560,12 @@ let
               inherit description requireInternalDocumentation;
               sections = sections ++ lib.concatMap (group: group.entries) groupDocuments;
             };
+            referencedPaths = lib.unique (
+              map (entry: entry.path) referencedDocs
+              ++ lib.concatMap (
+                group: lib.concatMap (entry: map (doc: doc.path) entry.referencedDocs) group.entries
+              ) groupDocuments
+            );
             root = section.write {
               inherit description pkgs;
               inherit sections;
@@ -1678,6 +1767,21 @@ let
             library = builtins.removeAttrs library' [ "internal" ];
             modules = flake.nixosModules or { };
             packages = flake.packages.${system} or { };
+            referencedDocs = lib.mapAttrsToList (
+              name: entry:
+              let
+                rootPrefix = toString root + "/";
+              in
+              {
+                inherit name;
+                description = entry.description or "";
+                path =
+                  if builtins.isPath entry.path && lib.hasPrefix rootPrefix (toString entry.path) then
+                    lib.removePrefix rootPrefix (toString entry.path)
+                  else
+                    toString entry.path;
+              }
+            ) ((flake.docsSettings or { }).referencedDocs or { });
             requireInternalDocumentation = (flake.docsSettings or { }).requireInternalDocumentation or false;
             templates = flake.templates or { };
             url = flake.url or "";
@@ -1894,6 +1998,7 @@ let
             library ? { },
             modules ? { },
             packages ? { },
+            referencedDocs ? [ ],
             requireInternalDocumentation ? false,
             templates ? { },
             url ? "",
@@ -1916,6 +2021,7 @@ let
                 library
                 modules
                 packages
+                referencedDocs
                 requireInternalDocumentation
                 templates
                 url
@@ -1923,6 +2029,9 @@ let
               checks = checks';
             };
             readmeDescription = readmeGateDescription;
+            referencedDocsFile = pkgs.writeText "referenced-docs" (
+              lib.concatMapStrings (path: "${path}\n") docsTree.referencedPaths
+            );
           in
           pkgs.stdenv.mkDerivation {
             buildCommand = ''
@@ -1946,13 +2055,23 @@ let
                   status=1
                 fi
               done < <(cd "$out" && find . -type f -print0)
+              while IFS= read -r referencedFile; do
+                [ -n "$referencedFile" ] || continue
+                if [ ! -f "${root}/$referencedFile" ]; then
+                  echo "referenced documentation does not exist: $referencedFile" >&2
+                  status=1
+                fi
+              done < ${referencedDocsFile}
               while IFS= read -r -d "" found; do
                 committedFile="''${found#./}"
                 if [ "$committedFile" = "checks/README.md" ]; then
                   continue
                 fi
+                if grep -qxF -- "$committedFile" ${referencedDocsFile}; then
+                  continue
+                fi
                 if [ ! -f "$out/$committedFile" ]; then
-                  echo "stale: $committedFile (this flake does not generate it; delete it with: rm $committedFile)" >&2
+                  echo "stale: $committedFile (this flake does not generate it and it is not referenced documentation; delete it with: rm $committedFile)" >&2
                   status=1
                 fi
               done < <(
@@ -2095,6 +2214,10 @@ let
                 description = "nixpkgs package set used to render and compare the documents";
                 type = lib.types.attrs;
               };
+              referencedDocs = {
+                description = "normalized { name, description, path } entries for hand-written documentation linked from the root README";
+                type = lib.types.listOf lib.types.attrs;
+              };
               requireInternalDocumentation = {
                 description = "whether an internal export must state meta.description too, false when the internal surface may stay opaque";
                 type = lib.types.bool;
@@ -2226,6 +2349,7 @@ let
             description = "";
             documented = true;
             language = "";
+            referencedDocs = { };
             source = null;
             tests = [ ];
             type = "";
@@ -2244,6 +2368,7 @@ let
             kind ? null,
             language ? "",
             problems ? [ ],
+            referencedDocs ? { },
             sections ? [ ],
             source ? null,
             tests ? [ ],
@@ -2263,6 +2388,7 @@ let
               body
               bodyFile
               problems
+              referencedDocs
               sections
               source
               tests

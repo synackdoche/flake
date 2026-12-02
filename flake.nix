@@ -87,6 +87,10 @@
           description = "subdirectory of the client flake that holds the sources, as blueprint's `prefix`";
           type = lib.types.nullOr (lib.types.either lib.types.path lib.types.str);
         };
+        referencedDocs = {
+          description = "hand-written documentation the root README links to under Additional Documentation, keyed by name, each stating a description and a path";
+          type = lib.types.attrs;
+        };
         systems = {
           description = "systems the mixin emits outputs for, empty when the client states none";
           type = lib.types.listOf lib.types.str;
@@ -104,6 +108,7 @@
           },
           preCommitHooks ? (_: { }),
           prefix ? null,
+          referencedDocs ? { },
           systems ? inputs.systems or baseSystems,
         }:
         let
@@ -185,6 +190,9 @@
           devShells =
             (generated.devShells or { })
             // lib.mapAttrs (system: d: (generated.devShells.${system} or { }) // d.devShells) defaults;
+          docsSettings = {
+            inherit referencedDocs;
+          };
           formatter = (generated.formatter or { }) // lib.mapAttrs (_system: d: d.formatter) defaults;
           nixosConfigurations = lib.mapAttrs (
             _name: configuration:

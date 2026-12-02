@@ -7,7 +7,7 @@ shared formatter, pre-commit, docgate checks and flake scaffolding
 ## Usage
 
 ```nix
-inputs.<flake> { devShellConfig, flakeInputs, formatterConfig, inputs, nixpkgs, preCommitHooks, prefix, systems }
+inputs.<flake> { devShellConfig, flakeInputs, formatterConfig, inputs, nixpkgs, preCommitHooks, prefix, referencedDocs, systems }
 ```
 
 *Type:* function
@@ -21,6 +21,7 @@ inputs.<flake> { devShellConfig, flakeInputs, formatterConfig, inputs, nixpkgs, 
 - `nixpkgs` (`*attribute set*`): nixpkgs configuration handed to blueprint, so a client pins overlays or config exactly as it would with blueprint itself
 - `preCommitHooks` (`*function that evaluates to a(n) (attribute set)*`): function of the system's package set returning git-hooks definitions merged into the pre-commit hook set
 - `prefix` (`*null or absolute path or string*`): subdirectory of the client flake that holds the sources, as blueprint's `prefix`
+- `referencedDocs` (`*attribute set*`): hand-written documentation the root README links to under Additional Documentation, keyed by name, each stating a description and a path
 - `systems` (`*list of string*`): systems the mixin emits outputs for, empty when the client states none
 
 Mixes the shared formatter, pre-commit hook set, documentation gate, checks and development shell into a client flake.
@@ -35,7 +36,7 @@ Mixes the shared formatter, pre-commit hook set, documentation gate, checks and 
 
 ## Modules
 
-- [meta-options](modules/README.md#meta-options) — Declares the module metadata options the documentation pipeline reads, so a module states its summary and its worked example without declaring options itself.
+- [meta-options](modules/README.md#meta-options) — Declares the module metadata options the documentation pipeline reads, so a module states its summary, its worked example and its referenced documentation without declaring options itself.
 
 <a id="Packages"></a>
 

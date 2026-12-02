@@ -26,6 +26,77 @@ let
     {
       assertion =
         let
+          referenced = inputs.self.lib.internal.documentation.build (
+            args
+            // {
+              referencedDocs = [
+                {
+                  description = "How the design is laid out.";
+                  name = "Design notes";
+                  path = "docs/README.md";
+                }
+              ];
+            }
+          );
+        in
+        (indexOf "Additional Documentation" referenced.sections).body
+        == "- [Design notes](docs/README.md) — How the design is laid out.";
+      message = "a referenced README is linked by name and path from the root README, followed by its description";
+    }
+    {
+      assertion =
+        indexOf "Additional Documentation" (inputs.self.lib.internal.documentation.build args).sections
+        == null;
+      message = "a flake that references no README renders no Additional Documentation section";
+    }
+    {
+      assertion =
+        let
+          escaped = inputs.self.lib.internal.documentation.build (
+            args
+            // {
+              referencedDocs = [
+                {
+                  description = "escaped";
+                  name = "Doc ] name";
+                  path = "docs/a)b.md";
+                }
+              ];
+            }
+          );
+        in
+        (indexOf "Additional Documentation" escaped.sections).body
+        == "- [Doc \\] name](docs/a\\)b.md) — escaped";
+      message = "a name containing a closing bracket and a path containing a closing parenthesis are escaped, so the link stays intact";
+    }
+    {
+      assertion =
+        let
+          documented = inputs.self.lib.internal.documentation.build (
+            args
+            // {
+              packages = args.packages // {
+                probe = pkgs.writeShellScriptBin "probe" "true" // {
+                  meta.referencedDocs.usage = {
+                    description = "How to use it";
+                    path = "packages/probe/USAGE.md";
+                  };
+                };
+              };
+            }
+          );
+          packagesFile = lib.findFirst (file: file.relative == "packages/README.md") null documented.files;
+          probeEntry = lib.findFirst (entry: entry.title == "probe") null packagesFile.sections;
+        in
+        (indexOf "Additional Documentation" probeEntry.sections).body
+        == "- [usage](probe/USAGE.md) — How to use it"
+        && indexOf "Additional Documentation" documented.sections == null
+        && lib.elem "packages/probe/USAGE.md" documented.referencedPaths;
+      message = "a package's meta.referencedDocs are linked under that package, relative to the README containing it, not from the root README";
+    }
+    {
+      assertion =
+        let
           section = exampleSection "withExample";
         in
         section != null

@@ -215,7 +215,7 @@ let
                 argument
               else if !(spec.type.check argument) then
                 throw "${name}: argument `${spec.name}` is not ${describe spec}"
-              else if submodules != null then
+              else if submodules != null && (spec.type.name or "") != "deferredModule" then
                 builtins.deepSeq
                   (lib.evalModules {
                     modules = submodules ++ [ { config = argument; } ];

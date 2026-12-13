@@ -2,7 +2,7 @@
   description = "Harness that runs the base flake's documentation suites in a bubblewrap jail";
   inputs = {
     jail-nix.url = "sourcehut:~alexdavid/jail.nix";
-    nixpkgs.url = "github:synackdoche/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:synackdoche/nixpkgs/nixos-26.11";
     synackdoche-flake.url = "github:synackdoche/flake";
   };
   outputs =

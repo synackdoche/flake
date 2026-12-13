@@ -1,7 +1,7 @@
 {
   description = "Minimal repository — the smallest flake that uses the SYNACKDOCHE base flake";
   inputs = {
-    nixpkgs.url = "github:synackdoche/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:synackdoche/nixpkgs/nixos-26.11";
     synackdoche-flake = {
       inputs.nixpkgs.follows = "nixpkgs";
       url = "github:synackdoche/flake";

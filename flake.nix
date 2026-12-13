@@ -20,7 +20,7 @@
       };
       url = "github:cachix/git-hooks.nix";
     };
-    nixpkgs.url = "github:synackdoche/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:synackdoche/nixpkgs/nixos-26.11";
     pedantix = {
       inputs = {
         git-hooks-nix.inputs.flake-compat.follows = "flake-compat";

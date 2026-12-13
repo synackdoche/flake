@@ -1,7 +1,7 @@
 {
   description = "Consumer that includes its own hook in the base flake's pre-commit set";
   inputs = {
-    nixpkgs.url = "github:synackdoche/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:synackdoche/nixpkgs/nixos-26.11";
     synackdoche-flake = {
       inputs.nixpkgs.follows = "nixpkgs";
       url = "github:synackdoche/flake";

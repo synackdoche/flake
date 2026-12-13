@@ -424,7 +424,7 @@ in
     pass "a client's devShellConfig merges into the default devShell, keeping the pre-commit packages and hook"
 
     sed -i "s|      inherit inputs;|      inherit inputs;\n      undeclared = 1;|" flake.nix
-    if out=$(nix eval --raw ".#devShells.$system.default.shellHook" 2>&1); then
+    if out=$(nix eval --impure --expr "builtins.attrNames (builtins.getFlake \"path:$PWD\")" 2>&1); then
       fail "a client can pass an argument the functor does not declare"
     fi
     case "$out" in

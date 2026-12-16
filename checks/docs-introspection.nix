@@ -115,6 +115,17 @@ let
     {
       assertion =
         let
+          body = builtins.readFile options.bodyFile;
+          options = indexOf "Options" (moduleEntry "storePathDefault").sections;
+        in
+        lib.hasInfix "<hello-" body
+        && lib.hasInfix "-store-path>/bin/hello" body
+        && !(lib.hasInfix "/nix/store/" body);
+      message = "an option default containing a store path names the package under <name-store-path> instead of the derivation's hash, so the README does not change whenever the tree does";
+    }
+    {
+      assertion =
+        let
           entry = moduleEntry "withModuleArgs";
         in
         entry != null && lib.hasInfix "Builds an import from the flake and its inputs" entry.description;
@@ -843,6 +854,15 @@ let
           default = null;
           description = "The package the example sets.";
           type = lib.types.nullOr lib.types.package;
+        };
+      };
+    storePathDefault =
+      { lib, ... }:
+      {
+        meta.description = "Defaults an option to a path in the store.";
+        options.probe.program = lib.mkOption {
+          default = "${pkgs.hello}/bin/hello";
+          type = lib.types.str;
         };
       };
     systemdUnit =

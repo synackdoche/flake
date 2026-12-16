@@ -2759,6 +2759,11 @@ let
     };
   };
   lib = inputs.nixpkgs.lib;
+  maskStorePaths =
+    text:
+    lib.concatMapStrings (
+      part: if builtins.isList part then "<${builtins.head part}-store-path>" else part
+    ) (builtins.split "/nix/store/[a-z0-9]{32}-([A-Za-z0-9._+?-]+)" text);
   metaOptions = ../lib/meta-options.nix;
   optionMarkdown =
     depth: options:
@@ -2779,7 +2784,7 @@ let
                 *Default:*
 
                 ```nix
-                ${rendered.value}
+                ${maskStorePaths rendered.value}
                 ```
               ''
             else

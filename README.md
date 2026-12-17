@@ -1,13 +1,13 @@
 # SYNACKDOCHE GAMES - Base Flake
 
-shared formatter, pre-commit, docgate checks and flake scaffolding
+shared formatter, pre-commit, checks and flake scaffolding
 
 <a id="Usage"></a>
 
 ## Usage
 
 ```nix
-inputs.<flake> { devShellConfig, flakeInputs, formatterConfig, inputs, nixpkgs, preCommitHooks, prefix, referencedDocs, systems }
+inputs.<flake> { devShellConfig, flakeCycles, flakeInputs, formatterConfig, inputs, nixpkgs, preCommitHooks, prefix, referencedDocs, systems }
 ```
 
 *Type:* function
@@ -15,6 +15,7 @@ inputs.<flake> { devShellConfig, flakeInputs, formatterConfig, inputs, nixpkgs, 
 *Arguments:*
 
 - `devShellConfig` (`*attribute set*`): evalModule-shaped configuration merged into the default development shell, so a client adds packages or a shell hook
+- `flakeCycles` (`*attribute set*`): settings of the flake-cycles gate, whose allowFollows names whether a cycle resolved to one locked revision is accepted
 - `flakeInputs` (`*attribute set*`): settings of the flake-inputs gate, whose ignore list names inputs allowed to resolve outside the repository
 - `formatterConfig` (`*attribute set*`): evalModule-shaped treefmt configuration merged into the canonical formatter
 - `inputs` (`*attribute set*`): the client flake's inputs, which the mixin reads for the client's own outputs and nixpkgs
@@ -53,6 +54,7 @@ Mixes the shared formatter, pre-commit hook set, documentation gate, checks and 
 - [descriptions](checks/README.md#descriptions) — Checks that option descriptions are present, long enough to state a contract, unique, and free of other components of this flake.
 - [dev-shell-config](checks/README.md#dev-shell-config) — Checks that an evalModule-shaped devShellConfig is merged into the default development shell and that its packages and shell hook survive.
 - [docs-introspection](checks/README.md#docs-introspection) — Checks that the generated documentation is complete and usable, and that incomplete documentation is reported.
+- [flake-cycles](checks/README.md#flake-cycles) — Fails a flake whose flake.lock contains a dependency cycle, or, when cycles are allowed, pins one flake at two revisions along a dependency chain.
 - [flake-inputs](checks/README.md#flake-inputs) — Fails a flake whose flake.lock pins a path input that resolves outside the repository.
 - [formatter-config](checks/README.md#formatter-config) — Checks that an evalModule-shaped formatterConfig is merged into the canonical formatter and that the pre-commit hook runs the resulting formatter.
 - [messages](checks/README.md#messages) — Checks that an assertion message names a declared option and states both the expectation and the fix.

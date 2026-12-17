@@ -1,0 +1,74 @@
+{
+  "nodes": {
+    "cache": {
+      "inputs": { "lib": "lib" },
+      "locked": {
+        "lastModified": 1,
+        "narHash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "owner": "synackdoche",
+        "repo": "cache",
+        "rev": "1111111111111111111111111111111111111111",
+        "type": "github"
+      },
+      "original": {
+        "owner": "synackdoche",
+        "repo": "cache",
+        "type": "github"
+      }
+    },
+    "lib": {
+      "locked": {
+        "lastModified": 1,
+        "narHash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "owner": "synackdoche",
+        "repo": "lib",
+        "rev": "2222222222222222222222222222222222222222",
+        "type": "github"
+      },
+      "original": {
+        "owner": "synackdoche",
+        "repo": "lib",
+        "type": "github"
+      }
+    },
+    "lib_2": {
+      "locked": {
+        "lastModified": 1,
+        "narHash": "sha256-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+        "owner": "synackdoche",
+        "repo": "lib",
+        "rev": "3333333333333333333333333333333333333333",
+        "type": "github"
+      },
+      "original": {
+        "owner": "synackdoche",
+        "repo": "lib",
+        "type": "github"
+      }
+    },
+    "proxy": {
+      "inputs": { "lib": "lib_2" },
+      "locked": {
+        "lastModified": 1,
+        "narHash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "owner": "synackdoche",
+        "repo": "proxy",
+        "rev": "4444444444444444444444444444444444444444",
+        "type": "github"
+      },
+      "original": {
+        "owner": "synackdoche",
+        "repo": "proxy",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "cache": "cache",
+        "proxy": "proxy"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

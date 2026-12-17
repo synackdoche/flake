@@ -111,5 +111,5 @@ pkgs.stdenv.mkDerivation {
     touch $out
   '';
   meta.description = "Checks that an assertion message names a declared option and states both the expectation and the fix.";
-  name = "docgate-messages";
+  name = "messages";
 }

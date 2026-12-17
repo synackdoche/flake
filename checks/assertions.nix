@@ -61,5 +61,5 @@ pkgs.stdenv.mkDerivation {
     touch $out
   '';
   meta.description = "Checks that an assertion keeps its condition and states the violation, the expectation and the fix.";
-  name = "docgate-assertions";
+  name = "assertions";
 }

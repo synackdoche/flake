@@ -79,5 +79,5 @@ pkgs.stdenv.mkDerivation {
     touch $out
   '';
   meta.description = "Checks that an evalModule-shaped devShellConfig is merged into the default development shell and that its packages and shell hook survive.";
-  name = "docgate-devshell-config";
+  name = "dev-shell-config";
 }

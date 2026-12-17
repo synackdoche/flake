@@ -441,7 +441,27 @@ lib.internal.gate.docs { checks, flake, pkgs, root }
 
 Fails evaluation when the documentation of a flake is incomplete, so a repository can make its documentation a check instead of a convention.
 
-*Source:* [lib/default.nix:2127](default.nix)
+*Source:* [lib/default.nix:2212](default.nix)
+
+<a id="flakeCycles"></a>
+
+### flakeCycles
+
+```nix
+lib.internal.gate.flakeCycles { allowFollows, pkgs, root }
+```
+
+*Type:* function
+
+*Arguments:*
+
+- `allowFollows` (`*boolean*`): permits a cycle whose back-references resolve to one locked revision, the shape a mutual dependency takes when each side follows the root's input
+- `pkgs` (`*attribute set*`): nixpkgs package set for the system the check is built on
+- `root` (`*absolute path*`): repository root whose flake.lock is inspected
+
+Fails a flake whose flake.lock contains a dependency cycle, so derived flakes cannot depend on each other in a loop unless the cycle is declared as resolved.
+
+*Source:* [lib/default.nix:2236](default.nix)
 
 <a id="flakeInputs"></a>
 
@@ -461,7 +481,7 @@ lib.internal.gate.flakeInputs { ignore, pkgs, root }
 
 Fails a flake whose flake.lock pins a path input that resolves outside the repository, because such a flake builds only where that path exists.
 
-*Source:* [lib/default.nix:2151](default.nix)
+*Source:* [lib/default.nix:2256](default.nix)
 
 <a id="readme"></a>
 
@@ -495,7 +515,7 @@ lib.internal.gate.readme { apps, checks, configurations, description, flake, for
 
 Fails when a committed README differs from the generated documentation, or when README.md and checks/README.md disagree about a check.
 
-*Source:* [lib/default.nix:2171](default.nix)
+*Source:* [lib/default.nix:2276](default.nix)
 
 <a id="message"></a>
 
@@ -521,7 +541,7 @@ lib.internal.message.assertion { at, condition, expected, fix, violation }
 
 Builds an assertion record whose message states the violation, what was expected and how to fix it.
 
-*Source:* [lib/default.nix:2293](default.nix)
+*Source:* [lib/default.nix:2398](default.nix)
 
 <a id="problems"></a>
 
@@ -540,7 +560,7 @@ lib.internal.message.problems { assertions, options }
 
 Reports assertion messages that do not name a declared option, or that omit the expected value and the fix.
 
-*Source:* [lib/default.nix:2321](default.nix)
+*Source:* [lib/default.nix:2426](default.nix)
 
 <a id="section"></a>
 
@@ -564,7 +584,7 @@ lib.internal.section.group { body, sections, title }
 
 Groups child sections under one title, for a part of the document that is itself not a usable thing.
 
-*Source:* [lib/default.nix:2504](default.nix)
+*Source:* [lib/default.nix:2609](default.nix)
 
 <a id="make"></a>
 
@@ -596,7 +616,7 @@ lib.internal.section.make { arguments, body, bodyFile, description, documented, 
 
 One documented thing: what it is, how to call or import it, what its arguments are and any child sections.
 
-*Source:* [lib/default.nix:2524](default.nix)
+*Source:* [lib/default.nix:2629](default.nix)
 
 <a id="render"></a>
 
@@ -616,7 +636,7 @@ lib.internal.section.render { depth, fromDir, s }
 
 Renders a list of sections into a README derivation.
 
-*Source:* [lib/default.nix:2592](default.nix)
+*Source:* [lib/default.nix:2697](default.nix)
 
 <a id="tests"></a>
 
@@ -634,7 +654,7 @@ lib.internal.section.tests { tests }
 
 Renders the test links of a section: a markdown link when the check is documented, plain text when it is not.
 
-*Source:* [lib/default.nix:2612](default.nix)
+*Source:* [lib/default.nix:2717](default.nix)
 
 <a id="write"></a>
 
@@ -656,7 +676,7 @@ lib.internal.section.write { description, fromDir, name, pkgs, sections }
 
 Writes one document: a heading, the statement of purpose, and the sections rendered in order.
 
-*Source:* [lib/default.nix:2622](default.nix)
+*Source:* [lib/default.nix:2727](default.nix)
 
 <a id="shells"></a>
 
@@ -680,5 +700,5 @@ lib.internal.shells.dev { devShellConfig, pkgs, preCommit }
 
 Shell environment carrying the formatter's packages and its shell hook.
 
-*Source:* [lib/default.nix:2706](default.nix)
+*Source:* [lib/default.nix:2811](default.nix)
 

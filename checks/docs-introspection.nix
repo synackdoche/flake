@@ -744,7 +744,7 @@ let
         inputs.self.lib.internal.flake.description { root = ../.; } == ''
           SYNACKDOCHE GAMES - Base Flake
 
-          shared formatter, pre-commit, docgate checks and flake scaffolding
+          shared formatter, pre-commit, checks and flake scaffolding
         '';
       message = "the purpose shown in every document is read from the description the flake states about itself";
     }
@@ -1099,5 +1099,5 @@ pkgs.stdenv.mkDerivation {
     touch $out
   '';
   meta.description = "Checks that the generated documentation is complete and usable, and that incomplete documentation is reported.";
-  name = "docgate-introspection";
+  name = "docs-introspection";
 }

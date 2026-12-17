@@ -1,0 +1,77 @@
+{
+  "nodes": {
+    "a": {
+      "inputs": { "b": ["x", "b"] },
+      "locked": {
+        "lastModified": 1,
+        "narHash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "owner": "synackdoche",
+        "repo": "alpha",
+        "rev": "1111111111111111111111111111111111111111",
+        "type": "github"
+      },
+      "original": {
+        "owner": "synackdoche",
+        "repo": "alpha",
+        "type": "github"
+      }
+    },
+    "a_2": {
+      "locked": {
+        "lastModified": 1,
+        "narHash": "sha256-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+        "owner": "synackdoche",
+        "repo": "alpha",
+        "rev": "2222222222222222222222222222222222222222",
+        "type": "github"
+      },
+      "original": {
+        "owner": "synackdoche",
+        "repo": "alpha",
+        "type": "github"
+      }
+    },
+    "b": {
+      "locked": {
+        "lastModified": 1,
+        "narHash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "owner": "synackdoche",
+        "repo": "beta",
+        "rev": "3333333333333333333333333333333333333333",
+        "type": "github"
+      },
+      "original": {
+        "owner": "synackdoche",
+        "repo": "beta",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "a": "a",
+        "x": "x"
+      }
+    },
+    "x": {
+      "inputs": {
+        "b": "b",
+        "c": "a_2"
+      },
+      "locked": {
+        "lastModified": 1,
+        "narHash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "owner": "synackdoche",
+        "repo": "xi",
+        "rev": "4444444444444444444444444444444444444444",
+        "type": "github"
+      },
+      "original": {
+        "owner": "synackdoche",
+        "repo": "xi",
+        "type": "github"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

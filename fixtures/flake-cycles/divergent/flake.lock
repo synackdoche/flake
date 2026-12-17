@@ -1,0 +1,73 @@
+{
+  "nodes": {
+    "monitoring": {
+      "inputs": { "pki": "pki" },
+      "locked": {
+        "lastModified": 1,
+        "narHash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "owner": "synackdoche",
+        "repo": "monitoring",
+        "rev": "1111111111111111111111111111111111111111",
+        "type": "github"
+      },
+      "original": {
+        "owner": "synackdoche",
+        "repo": "monitoring",
+        "type": "github"
+      }
+    },
+    "monitoring_2": {
+      "inputs": { "pki": "pki_2" },
+      "locked": {
+        "lastModified": 1,
+        "narHash": "sha256-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+        "owner": "synackdoche",
+        "repo": "monitoring",
+        "rev": "3333333333333333333333333333333333333333",
+        "type": "github"
+      },
+      "original": {
+        "owner": "synackdoche",
+        "repo": "monitoring",
+        "type": "github"
+      }
+    },
+    "pki": {
+      "inputs": { "monitoring": "monitoring_2" },
+      "locked": {
+        "lastModified": 1,
+        "narHash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "owner": "synackdoche",
+        "repo": "pki",
+        "rev": "2222222222222222222222222222222222222222",
+        "type": "github"
+      },
+      "original": {
+        "owner": "synackdoche",
+        "repo": "pki",
+        "type": "github"
+      }
+    },
+    "pki_2": {
+      "inputs": { "monitoring": "monitoring" },
+      "locked": {
+        "lastModified": 1,
+        "narHash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "owner": "synackdoche",
+        "repo": "pki",
+        "rev": "2222222222222222222222222222222222222222",
+        "type": "github"
+      },
+      "original": {
+        "owner": "synackdoche",
+        "repo": "pki",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": { "monitoring": "monitoring" }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

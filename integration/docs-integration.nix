@@ -436,7 +436,7 @@ in
       || fail "the callable flake does not mix in the default devshell"
     checks=$(nix eval --json ".#checks.$system" --apply 'builtins.attrNames') \
       || fail "the callable flake produces no checks output in the client"
-    for check in readme pre-commit documentation flake-inputs; do
+    for check in readme pre-commit documentation flake-inputs flake-cycles; do
       echo "$checks" | grep -q "\"$check\"" || fail "the callable flake does not mix in the $check check: $checks"
     done
     pass "the callable flake mixes in the default formatter, docs package, devshell and checks"
@@ -454,7 +454,7 @@ in
     commit "generated documentation"
     pass "the instantiated template commits its generated documentation"
 
-    for check in documentation readme pre-commit flake-inputs; do
+    for check in documentation readme pre-commit flake-inputs flake-cycles; do
       nix build --no-link ".#checks.$system.$check" > "$work/$check.log" 2>&1 \
         || fail "the instantiated template fails its $check check: $(tail -3 "$work/$check.log")"
     done

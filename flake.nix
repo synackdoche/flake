@@ -2,7 +2,7 @@
   description = ''
     SYNACKDOCHE GAMES - Base Flake
 
-    shared formatter, pre-commit, docgate checks and flake scaffolding
+    shared formatter, pre-commit, checks and flake scaffolding
   '';
   inputs = {
     blueprint = {
@@ -63,6 +63,10 @@
           description = "evalModule-shaped configuration merged into the default development shell, so a client adds packages or a shell hook";
           type = lib.types.attrs;
         };
+        flakeCycles = {
+          description = "settings of the flake-cycles gate, whose allowFollows names whether a cycle resolved to one locked revision is accepted";
+          type = lib.types.attrs;
+        };
         flakeInputs = {
           description = "settings of the flake-inputs gate, whose ignore list names inputs allowed to resolve outside the repository";
           type = lib.types.attrs;
@@ -101,6 +105,7 @@
         {
           inputs,
           devShellConfig ? { },
+          flakeCycles ? { },
           flakeInputs ? { },
           formatterConfig ? { },
           nixpkgs ? {
@@ -161,6 +166,13 @@
                   flake-inputs = own.lib.internal.gate.flakeInputs {
                     inherit pkgs;
                     ignore = flakeInputs.ignore or [ ];
+                    root = self.outPath;
+                  };
+                }
+                // lib.optionalAttrs (!(existingChecks ? "flake-cycles")) {
+                  flake-cycles = own.lib.internal.gate.flakeCycles {
+                    inherit pkgs;
+                    allowFollows = flakeCycles.allowFollows or false;
                     root = self.outPath;
                   };
                 };

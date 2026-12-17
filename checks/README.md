@@ -58,6 +58,20 @@ Checks that the generated documentation is complete and usable, and that incompl
 
 *Source:* [checks/docs-introspection.nix](docs-introspection.nix)
 
+<a id="flake-cycles"></a>
+
+## flake-cycles
+
+```sh
+nix build .#checks.x86_64-linux.flake-cycles
+```
+
+*Type:* derivation
+
+Fails a flake whose flake.lock contains a dependency cycle, or, when cycles are allowed, pins one flake at two revisions along a dependency chain.
+
+*Source:* [checks/flake-cycles.nix](flake-cycles.nix)
+
 <a id="flake-inputs"></a>
 
 ## flake-inputs

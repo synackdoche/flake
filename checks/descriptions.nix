@@ -114,5 +114,5 @@ pkgs.stdenv.mkDerivation {
     touch $out
   '';
   meta.description = "Checks that option descriptions are present, long enough to state a contract, unique, and free of other components of this flake.";
-  name = "docgate-descriptions";
+  name = "descriptions";
 }

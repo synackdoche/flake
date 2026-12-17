@@ -67,5 +67,5 @@ pkgs.stdenv.mkDerivation {
     touch $out
   '';
   meta.description = "Checks that an evalModule-shaped formatterConfig is merged into the canonical formatter and that the pre-commit hook runs the resulting formatter.";
-  name = "docgate-formatter";
+  name = "formatter";
 }

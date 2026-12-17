@@ -1913,8 +1913,92 @@ let
                 touch $out
               '';
               meta.description = "Checks that the documentation of the flake is complete: every output states what it is and how to use it, and every public library function is documented.";
-              name = "docgate-documentation";
+              name = "documentation";
             };
+        flakeCyclesImpl =
+          {
+            pkgs,
+            root,
+            allowFollows ? false,
+          }:
+          let
+            depsOf =
+              key:
+              lib.filter (dep: dep != null) (
+                lib.concatLists (map refsOf (lib.attrValues (lock.nodes.${key}.inputs or { })))
+              );
+            duplicates = lib.filter ({ a, b }: identity a == identity b && revision a != revision b) pairs;
+            identity =
+              key:
+              builtins.toJSON (
+                removeAttrs (lock.nodes.${key}.locked or { }) [
+                  "lastModified"
+                  "narHash"
+                  "rev"
+                ]
+              );
+            keys = lib.filter (key: lock.nodes.${key} ? locked) (lib.attrNames lock.nodes);
+            lock = readLock root;
+            onCycle = key: lib.any (dep: lib.elem key (reachable dep)) (depsOf key);
+            pairs = lib.concatMap (a: map (b: { inherit a b; }) (lib.filter (b: b != a) keys)) keys;
+            problems =
+              if allowFollows then
+                map ({ a, b }: "${a} depends on ${b}, another revision of the same flake") (
+                  lib.filter ({ a, b }: a < b && lib.elem b (reachable a)) duplicates
+                )
+              else
+                map (key: "${key} lies on a dependency cycle") (lib.filter onCycle (lib.attrNames lock.nodes));
+            reachable =
+              key:
+              let
+                go =
+                  seen: current:
+                  if lib.elem current seen then seen else lib.foldl' go (seen ++ [ current ]) (depsOf current);
+              in
+              go [ ] key;
+            refsOf =
+              value:
+              if builtins.isString value then
+                [ value ]
+              else if builtins.isList value then
+                [ (resolvePath value) ]
+              else
+                [ (resolvePath (lib.toList value.follows)) ];
+            resolvePath =
+              segments:
+              let
+                go =
+                  key: remaining:
+                  if remaining == [ ] then
+                    key
+                  else
+                    let
+                      next = lock.nodes.${key}.inputs.${builtins.head remaining} or null;
+                    in
+                    if builtins.isString next then
+                      go next (builtins.tail remaining)
+                    else if builtins.isList next then
+                      go rootKey (next ++ builtins.tail remaining)
+                    else
+                      null;
+              in
+              go rootKey segments;
+            revision = key: lock.nodes.${key}.locked.rev or lock.nodes.${key}.locked.narHash or "";
+            rootKey = lock.root or "root";
+          in
+          if problems == [ ] then
+            pkgs.stdenv.mkDerivation {
+              buildCommand = ''
+                echo "flake.lock states no dependency cycle"
+                touch $out
+              '';
+              meta.description = "Fails a flake whose flake.lock contains a dependency cycle, or, when cycles are allowed, pins one flake at two revisions along a dependency chain.";
+              name = "flake-cycles";
+            }
+          else
+            throw "flake.lock has dependency problems (declare the back-reference with `follows` at the root, or allow the resolved cycle with flakeCycles.allowFollows):\n${
+              lib.concatMapStrings (problem: "  - ${problem}\n") problems
+            }";
         flakeInputsImpl =
           {
             pkgs,
@@ -1939,27 +2023,22 @@ let
                   goPath (acc ++ [ here ]) rest;
             insideRoot = targetSegments: lib.lists.take (lib.length rootParts) targetSegments == rootParts;
             listed = lib.concatMapStrings (input: "  - ${input.name}: path:${input.path}\n") outside;
-            lockPath = "${toString root}/flake.lock";
             outside = lib.filter (
               { path, ... }:
               !(insideRoot (resolveToSegments path))
             ) pathInputs;
-            pathInputs =
-              let
-                lock = if builtins.pathExists lockPath then builtins.fromJSON (builtins.readFile lockPath) else { };
-              in
-              lib.concatLists (
-                lib.mapAttrsToList (
-                  key: node:
-                  let
-                    locked = node.locked or { };
-                  in
-                  lib.optional ((locked.type or "") == "path" && !(lib.elem key ignore)) {
-                    inherit (locked) path;
-                    name = key;
-                  }
-                ) (lock.nodes or { })
-              );
+            pathInputs = lib.concatLists (
+              lib.mapAttrsToList (
+                key: node:
+                let
+                  locked = node.locked or { };
+                in
+                lib.optional ((locked.type or "") == "path" && !(lib.elem key ignore)) {
+                  inherit (locked) path;
+                  name = key;
+                }
+              ) (readLock root).nodes
+            );
             resolveToSegments =
               path:
               if builtins.match "^/.*" path != null then
@@ -1979,10 +2058,16 @@ let
                 touch $out
               '';
               meta.description = "Fails a flake whose flake.lock pins a path input that resolves outside the repository.";
-              name = "docgate-flake-inputs";
+              name = "flake-inputs";
             }
           else
             throw "flake.lock pins path inputs that resolve outside the repository (they build only here):\n${listed}";
+        readLock =
+          root:
+          let
+            path = "${toString root}/flake.lock";
+          in
+          if builtins.pathExists path then builtins.fromJSON (builtins.readFile path) else { nodes = { }; };
         readmeImpl =
           {
             pkgs,
@@ -2118,7 +2203,7 @@ let
               touch "$result"
             '';
             meta.description = readmeGateDescription;
-            name = "readme-gate";
+            name = "readme";
           };
       in
       {
@@ -2144,6 +2229,26 @@ let
               };
             };
             description = "Fails evaluation when the documentation of a flake is incomplete, so a repository can make its documentation a check instead of a convention.";
+          };
+        };
+        flakeCycles = {
+          __functor = _self: flakeCyclesImpl;
+          meta = {
+            args = {
+              allowFollows = {
+                description = "permits a cycle whose back-references resolve to one locked revision, the shape a mutual dependency takes when each side follows the root's input";
+                type = lib.types.bool;
+              };
+              pkgs = {
+                description = "nixpkgs package set for the system the check is built on";
+                type = lib.types.attrs;
+              };
+              root = {
+                description = "repository root whose flake.lock is inspected";
+                type = lib.types.path;
+              };
+            };
+            description = "Fails a flake whose flake.lock contains a dependency cycle, so derived flakes cannot depend on each other in a loop unless the cycle is declared as resolved.";
           };
         };
         flakeInputs = {
@@ -2754,7 +2859,10 @@ let
   # and a home-manager set would need its own entry rather than the NixOS base.
   harnesses = {
     nixos = {
-      config.networking.domain = "example";
+      config = {
+        networking.domain = "example";
+        system.stateVersion = lib.mkDefault lib.trivial.release;
+      };
       imports = import (inputs.nixpkgs.outPath + "/nixos/modules/module-list.nix");
     };
   };

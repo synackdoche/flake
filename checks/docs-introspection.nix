@@ -282,6 +282,7 @@ let
             // {
               modules = {
                 configuration = { lib, ... }: {
+                  meta.description = "Declares the shared option the implementation module reads.";
                   options.shared = lib.mkOption {
                     default = "from-configuration";
                     description = "Shared value declared in configuration.";
@@ -747,6 +748,62 @@ let
           shared formatter, pre-commit, checks and flake scaffolding
         '';
       message = "the purpose shown in every document is read from the description the flake states about itself";
+    }
+    {
+      assertion =
+        inputs.self.lib.internal.flake.description {
+          root = ../fixtures/descriptions/quoted;
+        } == "A quoted description stating what this fixture is for, long enough to satisfy the rule";
+      message = "a quoted description is read back verbatim, so the documented purpose matches the flake";
+    }
+    {
+      assertion =
+        inputs.self.lib.internal.flake.description {
+          root = ../fixtures/descriptions/inline;
+        } == "An indented one-line description stating what this fixture is for, long enough";
+      message = "an indented description whose text stays on the opening line is read back";
+    }
+    {
+      assertion =
+        let
+          parsed = inputs.self.lib.internal.flake.description {
+            root = ../fixtures/descriptions/escaped;
+          };
+        in
+        lib.hasInfix "A multiline description that shows an escape sequence." parsed
+        && lib.hasInfix "keep reading past this line." parsed;
+      message = "a multiline description is not truncated at a line that shows an escape sequence";
+    }
+    {
+      assertion =
+        inputs.self.lib.internal.flake.description {
+          root = ../fixtures/descriptions/absent;
+        } == "";
+      message = "a flake that states no description reads back empty, so the gate reports it instead of inventing one";
+    }
+    {
+      assertion =
+        let
+          build =
+            modules: (inputs.self.lib.internal.documentation.build (args // { inherit modules; })).problems;
+          described = build {
+            described = module // {
+              meta.description = "States what the described fixture module is for.";
+            };
+          };
+          module = {
+            options.toy.enable = lib.mkOption {
+              default = true;
+              description = "A complete sentence describing this option's contract.";
+              type = lib.types.bool;
+            };
+          };
+          reports =
+            name: problem: lib.hasInfix "${name}: is a module that declares no meta.description" problem;
+          undescribed = build { undescribed = module; };
+        in
+        lib.any (reports "undescribed") undescribed && !(lib.any (reports "described") described);
+      message = "a module that states no meta.description is reported, so a module cannot ship without saying what it is for";
     }
   ];
   broken = inputs.self.lib.internal.documentation.build (

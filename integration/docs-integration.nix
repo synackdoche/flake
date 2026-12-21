@@ -248,6 +248,25 @@ in
       *"stale: STRAY.README.md"*) pass "the readme gate fails on a README the generator does not produce" ;;
       *) fail "the readme gate did not report a stale README: $out" ;;
     esac
+
+    rm STRAY.README.md
+    mkdir -p nested
+    printf '{ outputs = _: { }; }\n' > nested/flake.nix
+    printf '# the nested flake states its own purpose\n' > nested/notes.README.md
+    printf '# not generated\n' > stray-in-dir.README.md
+    git add -A
+    commit "add a nested flake and a stray README beside it"
+    if out=$(nix build --no-link .#checks.x86_64-linux.readme 2>&1); then
+      fail "the readme gate passed with a README the generator does not produce"
+    fi
+    case "$out" in
+      *"stale: stray-in-dir.README.md"*) pass "a stale README outside a nested flake is reported" ;;
+      *) fail "the readme gate did not report the stale README beside a nested flake: $out" ;;
+    esac
+    case "$out" in
+      *"nested/notes.README.md"*) fail "the readme gate reported a README that belongs to a nested flake: $out" ;;
+      *) pass "a README inside a nested flake is left to that flake" ;;
+    esac
   '';
   meta-dedupe = suite "meta-dedupe" ''
     mkdir "$work/meta"

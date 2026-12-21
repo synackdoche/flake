@@ -108,11 +108,11 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1797534968,
-        "narHash": "sha256-33CvwkOPPAHCn9I+1JCkpQBSHf9Exn8P3L7zlaBEcoQ=",
+        "lastModified": 1797871682,
+        "narHash": "sha256-k3JA8rThBsxoHS9W7zmyT9oU1QQFTMM1PlNdH1eMPTA=",
         "owner": "synackdoche",
         "repo": "nixpkgs",
-        "rev": "3ebf28c2da6238f7801f86bab8f614c8190e0dcb",
+        "rev": "fb51954b52be7055350d458a5b4150e8c6375f52",
         "type": "github"
       },
       "original": {

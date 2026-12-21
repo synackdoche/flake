@@ -37,6 +37,7 @@ let
         statix.enable = true;
       };
       projectRootFile = "flake.nix";
+      settings.formatter.pedantix.excludes = [ "fixtures/descriptions/inline/flake.nix" ];
     };
     imports = [ flake.inputs.pedantix.treefmtModules.default ];
     options.programs.flake-edit.settings.follow.transitive_min = pkgs.lib.mkOption {
@@ -46,7 +47,7 @@ let
     };
   };
   formatter = pkgs.writeShellScriptBin "treefmt" ''
-    exec ${treefmtEval.config.build.wrapper}/bin/treefmt --no-cache "$@"
+    exec ${pkgs.lib.getExe treefmtEval.config.build.wrapper} --no-cache "$@"
   '';
   treefmtEval = flake.inputs.treefmt-nix.lib.evalModule pkgs {
     imports = [

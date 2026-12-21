@@ -23,12 +23,7 @@ let
       class ? "nixos",
       flake ? null,
     }:
-    modules: moduleName:
     let
-      attempts = map (m: {
-        inherit m;
-        ok = (builtins.tryEval (documents m)).success;
-      }) candidates;
       baseline =
         (lib.evalModules {
           modules = [
@@ -37,6 +32,42 @@ let
           ];
           specialArgs = moduleArgs;
         }).options;
+      # Consumers apply the flake's own overlays before evaluating its modules,
+      # so the documentation harness must too: without them a module's option
+      # defaults cannot be rendered, and the fallback chain below has nothing to
+      # fall back to.
+      documentedPkgs =
+        if flake == null || !(flake ? overlays) || flake.overlays == { } then
+          pkgs
+        else
+          import inputs.nixpkgs {
+            config = pkgs.config or { };
+            overlays = lib.attrValues flake.overlays;
+            system = pkgs.stdenv.hostPlatform.system;
+          };
+      harness =
+        harnesses.${class}
+          or (throw "no documentation harness for module class `${class}`: only ${lib.concatStringsSep ", " (builtins.attrNames harnesses)} are supported");
+      moduleArgs = {
+        # NixOS supplies this through `specialArgs` when it evaluates a real
+        # system; the documentation harness must match, or a module that imports
+        # a profile resolves `modulesPath` through `_module.args` and recurses.
+        modulesPath = "${inputs.nixpkgs.outPath}/nixos/modules";
+        pkgs = documentedPkgs;
+      }
+      // lib.optionalAttrs (flake != null) {
+        inherit flake;
+        inputs = flake.inputs // {
+          self = flake;
+        };
+      };
+    in
+    modules: moduleName:
+    let
+      attempts = map (m: {
+        inherit m;
+        ok = (builtins.tryEval (documents m)).success;
+      }) candidates;
       candidates = [
         (withMeta [ modules.${moduleName} ])
       ]
@@ -63,19 +94,6 @@ let
           );
         in
         probed.success && probed.value;
-      # Consumers apply the flake's own overlays before evaluating its modules,
-      # so the documentation harness must too: without them a module's option
-      # defaults cannot be rendered, and the fallback chain below has nothing to
-      # fall back to.
-      documentedPkgs =
-        if flake == null || !(flake ? overlays) || flake.overlays == { } then
-          pkgs
-        else
-          import inputs.nixpkgs {
-            config = pkgs.config or { };
-            overlays = lib.attrValues flake.overlays;
-            system = pkgs.stdenv.hostPlatform.system;
-          };
       documents =
         m:
         let
@@ -102,22 +120,6 @@ let
           ++ lib.concatMap filesOf (lib.toList (value.imports or [ ]))
         else
           [ ];
-      harness =
-        harnesses.${class}
-          or (throw "no documentation harness for module class `${class}`: only ${lib.concatStringsSep ", " (builtins.attrNames harnesses)} are supported");
-      moduleArgs = {
-        # NixOS supplies this through `specialArgs` when it evaluates a real
-        # system; the documentation harness must match, or a module that imports
-        # a profile resolves `modulesPath` through `_module.args` and recurses.
-        modulesPath = "${inputs.nixpkgs.outPath}/nixos/modules";
-        pkgs = documentedPkgs;
-      }
-      // lib.optionalAttrs (flake != null) {
-        inherit flake;
-        inputs = flake.inputs // {
-          self = flake;
-        };
-      };
       moduleFiles = lib.remove (toString metaOptions) (filesOf modules.${moduleName});
       modulesFor =
         let
@@ -510,21 +512,17 @@ let
                   git
                   gnugrep
                   gnused
-                  jq
                   nix
                 ]
               )
             }"
-            DOCS_DESCRIPTION=$(nix flake metadata --json "path:$PWD" 2>/dev/null | jq -r '.description')
-            export DOCS_DESCRIPTION
             expression=$(
               cat <<'EXPR'
             let
               base = builtins.getFlake "path:${inputs.self.outPath}";
               flake = builtins.getFlake ("path:" + builtins.getEnv "PWD");
               pkgs = base.inputs.nixpkgs.legacyPackages.''${builtins.currentSystem};
-              description = builtins.getEnv "DOCS_DESCRIPTION";
-              args = base.lib.internal.flake.args { inherit description flake pkgs; };
+              args = base.lib.internal.flake.args { inherit flake pkgs; };
             in
             base.lib.internal.docs.tree args
             EXPR
@@ -1433,6 +1431,8 @@ let
               section.make {
                 inherit (info) referencedDocs;
                 description = if info.description != "" then info.description else summary info;
+                documented = info.description != "";
+                kind = "module";
                 language = "nix";
                 problems = inspectExample;
                 sections =
@@ -1631,6 +1631,8 @@ let
                 entry:
                 if (entry.section.kind or null) == "value" then
                   "${entry.path}: is an exported value that declares no meta.description, so nothing states what it is"
+                else if (entry.section.kind or null) == "module" then
+                  "${entry.path}: is a module that declares no meta.description, so nothing states what it is for"
                 else
                   "${entry.path}: is a function that declares no meta.description, so nothing states what it is for or what it accepts"
               )
@@ -1956,14 +1958,7 @@ let
                   if lib.elem current seen then seen else lib.foldl' go (seen ++ [ current ]) (depsOf current);
               in
               go [ ] key;
-            refsOf =
-              value:
-              if builtins.isString value then
-                [ value ]
-              else if builtins.isList value then
-                [ (resolvePath value) ]
-              else
-                [ (resolvePath (lib.toList value.follows)) ];
+            refsOf = value: if builtins.isString value then [ value ] else [ (resolvePath value) ];
             resolvePath =
               segments:
               let
@@ -2162,9 +2157,15 @@ let
               done < <(
                 cd "${root}" && find . -iname '*readme*.md' -not -path './.git/*' -print0 \
                   | while IFS= read -r -d "" found; do
-                    nested="''${found#./}"
-                    top="''${nested%%/*}"
-                    if [ "$top" != "$nested" ] && [ -f "$top/flake.nix" ]; then
+                    dir="''${found%/*}"
+                    while [ "$dir" != "." ] && [ "$dir" != "" ]; do
+                      if [ -f "${root}/$dir/flake.nix" ]; then
+                        dir=""
+                        break
+                      fi
+                      dir="''${dir%/*}"
+                    done
+                    if [ -z "$dir" ]; then
                       continue
                     fi
                     printf '%s\0' "$found"
@@ -2599,7 +2600,7 @@ let
                 ) sections
               )}
             '';
-            meta.description = "Rendered documentation: the repository README plus one README per module.";
+            meta.description = "One rendered document: a heading, the statement of purpose and the sections in order.";
             name = "documentation-${name}";
           };
       in
@@ -2709,7 +2710,7 @@ let
                 type = lib.types.attrs;
               };
             };
-            description = "Renders a list of sections into a README derivation.";
+            description = "Renders one section into the shell lines that append it to `$out/README.md`, which the caller creates.";
           };
         };
         tests = {

@@ -193,18 +193,6 @@
               ;
           };
           hasOwnFormatter = builtins.pathExists (self.outPath + "/formatter.nix");
-          moduleFile =
-            module:
-            let
-              file =
-                if builtins.isAttrs module && module ? _file then
-                  module._file
-                else if builtins.isString module || builtins.isPath module then
-                  module
-                else
-                  null;
-            in
-            if file == null then null else builtins.replaceStrings [ "/./" ] [ "/" ] (toString file);
         in
         generated
         // {
@@ -224,24 +212,9 @@
               modules = [ strippedMetaOptions ];
             }
           ) (generated.nixosConfigurations or { });
-          nixosModules = lib.mapAttrs (
-            _name: module:
-            let
-              file = moduleFile module;
-            in
-            if builtins.isAttrs module && file != null then
-              # Key the module itself: a wrapper's key would equal the key of the
-              # file it imports, and the module system would drop that child.
-              module
-              // {
-                imports = [ strippedMetaOptions ] ++ lib.toList (module.imports or [ ]);
-                key = file;
-              }
-            else
-              {
-                imports = [ strippedMetaOptions ] ++ lib.toList module;
-              }
-          ) (generated.nixosModules or { });
+          nixosModules = lib.mapAttrs (_name: module: {
+            imports = [ strippedMetaOptions ] ++ lib.toList module;
+          }) (generated.nixosModules or { });
           packages =
             (generated.packages or { })
             // lib.mapAttrs (system: d: (generated.packages.${system} or { }) // d.packages) defaults;

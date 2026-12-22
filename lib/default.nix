@@ -1170,6 +1170,9 @@ let
               !(documentedPackages ? ${checkName})
               && !(lib.hasPrefix "devshell-" checkName)
               && !(lib.hasPrefix "pkgs-" checkName)
+              && !(lib.hasPrefix "nixos-" checkName)
+              && !(lib.hasPrefix "darwin-" checkName)
+              && !(lib.hasPrefix "system-" checkName)
             ) checks;
             documentedPackages = lib.filterAttrs (_name: package: !(package.meta.internal or false)) packages;
             escapeLinkTarget = text: lib.replaceStrings [ "\\" "(" ")" ] [ "\\\\" "\\(" "\\)" ] text;

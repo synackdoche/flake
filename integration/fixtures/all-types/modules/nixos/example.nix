@@ -3,7 +3,10 @@
   config = { };
   meta = {
     description = "Enables the example subsystem.";
-    example.example.enabled = true;
+    examples = {
+      aaa.example.enabled = false;
+      default.example.enabled = true;
+    };
   };
   options.example.enabled = lib.mkOption {
     default = false;

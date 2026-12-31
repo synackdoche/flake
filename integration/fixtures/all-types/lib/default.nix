@@ -18,6 +18,26 @@ in
         type = lib.types.int;
       };
       description = "Doubles its argument.";
+      examples.default = {
+        args.x = 3;
+        description = "Doubles three.";
+      };
+    };
+  };
+  triple = {
+    __functor = _self: x: x * 3;
+    meta = {
+      args = [
+        {
+          description = "the value to triple";
+          type = lib.types.int;
+        }
+      ];
+      description = "Triples a positional argument.";
+      examples.default = {
+        args = [ 4 ];
+        description = "Triples four.";
+      };
     };
   };
   types = {

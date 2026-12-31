@@ -10,7 +10,7 @@
   };
   meta = {
     description = "Runs a unit from the certificate list the NixOS module system provides.";
-    example.wired.enable = true;
+    examples.default.wired.enable = true;
   };
   options.wired = {
     certificates = lib.mkOption {

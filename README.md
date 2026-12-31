@@ -37,7 +37,7 @@ Mixes the shared formatter, pre-commit hook set, documentation gate, checks and 
 
 ## Modules
 
-- [meta-options](modules/README.md#meta-options) — Declares the module metadata options the documentation pipeline reads, so a module states its summary, its worked example and its referenced documentation without declaring options itself.
+- [meta-options](modules/README.md#meta-options) — Declares the module metadata options the documentation pipeline reads, so a module states its summary, its worked examples and its referenced documentation without declaring options itself.
 
 <a id="Packages"></a>
 

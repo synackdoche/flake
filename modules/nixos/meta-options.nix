@@ -9,10 +9,10 @@ let
 in
 {
   meta = {
-    description = "Declares the module metadata options the documentation pipeline reads, so a module states its summary, its worked example and its referenced documentation without declaring options itself.";
-    example.meta = {
+    description = "Declares the module metadata options the documentation pipeline reads, so a module states its summary, its worked examples and its referenced documentation without declaring options itself.";
+    examples.default.meta = {
       description = "An example";
-      example = {
+      examples.default = {
         optionA = "example";
         optionB = 42;
       };
@@ -29,11 +29,11 @@ in
       internal = true;
       type = perDefiningModule (lib.types.nullOr lib.types.str);
     };
-    example = lib.mkOption {
+    examples = lib.mkOption {
       default = null;
-      description = "Worked configuration the documentation pipeline renders under the module and checks against the module's declared options.";
+      description = "Worked configurations the documentation pipeline renders under the module and checks against the module's declared options, keyed by example title; the default key renders directly under examples and other keys render as titled child sections sorted by title.";
       internal = true;
-      type = perDefiningModule (lib.types.nullOr lib.types.anything);
+      type = perDefiningModule (lib.types.nullOr (lib.types.attrsOf lib.types.anything));
     };
     referencedDocs = lib.mkOption {
       default = null;

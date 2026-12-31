@@ -12,7 +12,7 @@ imports = [ inputs.<flake>.nixosModules.meta-options ];
 
 *Type:* NixOS module
 
-Declares the module metadata options the documentation pipeline reads, so a module states its summary, its worked example and its referenced documentation without declaring options itself.
+Declares the module metadata options the documentation pipeline reads, so a module states its summary, its worked examples and its referenced documentation without declaring options itself.
 
 *Source:* [modules/nixos/meta-options.nix](nixos/meta-options.nix)
 
@@ -29,12 +29,12 @@ Summary the documentation pipeline shows as the module's heading description.
 
 **Internal.**
 
-<a id="option-meta.example"></a>
-#### meta.example
+<a id="option-meta.examples"></a>
+#### meta.examples
 
-Worked configuration the documentation pipeline renders under the module and checks against the module's declared options.
+Worked configurations the documentation pipeline renders under the module and checks against the module's declared options, keyed by example title; the default key renders directly under examples and other keys render as titled child sections sorted by title.
 
-*Type:* null or anything
+*Type:* null or (attribute set of anything)
 
 **Internal.**
 
@@ -48,17 +48,19 @@ Hand-written documentation the module links under Additional Documentation, keye
 **Internal.**
 
 
-<a id="example"></a>
+<a id="examples"></a>
 
-### example
+### examples
 
 ```nix
 {
   meta = {
     description = "An example";
-    example = {
-      optionA = "example";
-      optionB = 42;
+    examples = {
+      default = {
+        optionA = "example";
+        optionB = 42;
+      };
     };
     referencedDocs = {
       usage = {

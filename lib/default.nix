@@ -182,7 +182,7 @@ let
           described = ownMeta "description";
         in
         if described == null then "" else described;
-      example = ownMeta "example";
+      examples = ownMeta "examples";
       names = builtins.attrNames scoped;
       options = scoped;
       referencedDocs =
@@ -785,7 +785,77 @@ let
           }:
           let
             arguments = argumentsOf declared;
+            callText =
+              args:
+              lib.concatStringsSep " " (
+                [ "${namespace}.${name}" ] ++ (if namedArgs then [ (prettyOne args) ] else map prettyOne args)
+              );
             declared = if builtins.isAttrs fn then fn.meta or null else null;
+            entries = map (title: prepareExample title examples.${title}) (orderedExampleNames examples);
+            examples =
+              if declared != null && builtins.isAttrs (declared.examples or null) then declared.examples else { };
+            invoke =
+              args:
+              let
+                built = buildDocumented.function {
+                  inherit name;
+                  value = fn;
+                };
+              in
+              if namedArgs then built args else lib.foldl' (f: f) built args;
+            namedArgs = builtins.isAttrs (declared.args or null);
+            prepareExample =
+              title: example:
+              let
+                args = if hasArgs then example.args else (if namedArgs then { } else [ ]);
+                attempted =
+                  if callable then
+                    builtins.tryEval (invoke args)
+                  else
+                    {
+                      success = false;
+                      value = null;
+                    };
+                callable = shapeOk && !wrongArity;
+                failed = callable && !attempted.success;
+                failureMessage = "example `${title}` of ${namespace}.${name} failed to evaluate with its arguments";
+                hasArgs = isSet && example ? args;
+                isSet = builtins.isAttrs example;
+                problems =
+                  if failed then
+                    throw failureMessage
+                  else
+                    lib.optional (!isSet) "example `${title}` is not an attribute set"
+                    ++ lib.optional (isSet && !hasArgs) "example `${title}` states no args, so it cannot be invoked"
+                    ++
+                      lib.optional (hasArgs && !shapeOk)
+                        "example `${title}` args is not ${
+                          if namedArgs then "an attribute set" else "a list"
+                        } matching the function's declared arguments"
+                    ++ lib.optional wrongArity "example `${title}` supplies ${toString (lib.length args)} positional arguments, but `${namespace}.${name}` takes ${toString (lib.length arguments)}"
+                    ++ lib.optional (
+                      isSet && example ? description && !(builtins.isString example.description)
+                    ) "example `${title}` description is not a string";
+                shapeOk = hasArgs && (if namedArgs then builtins.isAttrs args else builtins.isList args);
+                wrongArity = shapeOk && !namedArgs && lib.length args != lib.length arguments;
+              in
+              {
+                inherit problems title;
+                description =
+                  if isSet && builtins.isString (example.description or null) then example.description else "";
+                render =
+                  if callable then
+                    {
+                      call = callText args;
+                      result = if failed then throw failureMessage else lib.generators.toPretty { } attempted.value;
+                    }
+                  else
+                    null;
+              };
+            prettyOne = lib.generators.toPretty { multiline = false; };
+            renderable = lib.filter (entry: entry.render != null) entries;
+            renderableDefault = lib.findFirst (entry: entry.title == "default") null renderable;
+            renderableExtras = lib.filter (entry: entry.title != "default") renderable;
             signature =
               if declared == null then
                 ""
@@ -795,13 +865,39 @@ let
                 lib.concatStringsSep " " (map (argument: argument.argument) arguments);
           in
           section.make {
-            inherit internal sections;
+            inherit internal;
             inherit arguments;
             description = declared.description or "";
             documented = declared != null && declared ? description;
             kind = "function";
             language = "nix";
+            problems =
+              lib.optional (
+                declared != null && (declared.examples or null) != null && !(builtins.isAttrs declared.examples)
+              ) "meta.examples is not an attribute set keyed by example title"
+              ++ lib.concatMap (entry: entry.problems) entries;
             referencedDocs = if declared == null then { } else declared.referencedDocs or { };
+            sections =
+              sections
+              ++ lib.optional (renderable != [ ]) (
+                section.make {
+                  description = if renderableDefault != null then renderableDefault.description else "";
+                  examples = if renderableDefault != null then [ renderableDefault.render ] else [ ];
+                  language = "nix";
+                  sections = map (
+                    entry:
+                    section.make {
+                      inherit (entry) description;
+                      inherit (entry) title;
+                      examples = [ entry.render ];
+                      language = "nix";
+                      usage = "";
+                    }
+                  ) renderableExtras;
+                  title = "examples";
+                  usage = "";
+                }
+              );
             source = position;
             title = name;
             type = "function";
@@ -937,7 +1033,7 @@ let
           meta = {
             args = {
               fn = {
-                description = "the declaration being documented, carrying meta.description and, when callable, meta.args";
+                description = "the declaration being documented, carrying meta.description, meta.args when callable, and meta.examples keyed by example title, each entry giving args (an attribute set for named arguments or a list for positional ones) and an optional description, with the default key rendered directly under examples, other keys as titled child sections sorted by title, and each call and result derived by invoking the functor";
                 type = lib.types.anything;
               };
               internal = {
@@ -961,7 +1057,7 @@ let
                 type = lib.types.listOf lib.types.attrs;
               };
             };
-            description = "Documents one exported function from the metadata it declares: how to call it, what it is for and what each argument is.";
+            description = "Documents one exported function from the metadata it declares: how to call it, what it is for, what each argument is, and the worked examples its meta.examples states with their calls and results derived by invoking the functor.";
           };
         };
         package = {
@@ -1404,19 +1500,32 @@ let
             moduleSection =
               moduleName:
               let
+                defaultExample = lib.findFirst (entry: entry.name == "default") null exampleList;
+                exampleList =
+                  let
+                    declared = if builtins.isAttrs info.examples then info.examples else { };
+                  in
+                  map (name: {
+                    inherit name;
+                    value = declared.${name};
+                  }) (orderedExampleNames declared);
+                exampleUsage =
+                  example: if builtins.isString example then example else lib.generators.toPretty { } example;
+                extraExamples = lib.filter (entry: entry.name != "default") exampleList;
                 info = contributedFor modules moduleName;
                 inspectExample =
-                  if info.example == null || !(builtins.isAttrs info.example) then
+                  name: example:
+                  if !(builtins.isAttrs example) then
                     [ ]
                   else
                     let
                       checked = lib.evalModules {
-                        modules = info.modulesFor ++ [ { config = info.example; } ];
+                        modules = info.modulesFor ++ [ { config = example; } ];
                         specialArgs = info.moduleArgs;
                       };
                       failures = lib.filter (
                         path: !(builtins.tryEval (lib.attrByPath path null checked.config)).success
-                      ) (leaves [ ] info.example);
+                      ) (leaves [ ] example);
                       leaves =
                         path: value:
                         if value ? outPath then
@@ -1428,7 +1537,7 @@ let
                     in
                     map (
                       path:
-                      "the example sets ${lib.concatStringsSep "." path}, which is not a declared option of the module or does not match its declared type"
+                      "example `${name}` sets ${lib.concatStringsSep "." path}, which is not a declared option of the module or does not match its declared type"
                     ) failures;
               in
               section.make {
@@ -1437,7 +1546,6 @@ let
                 documented = info.description != "";
                 kind = "module";
                 language = "nix";
-                problems = inspectExample;
                 sections =
                   lib.optional (info.names != [ ]) (
                     section.make {
@@ -1446,14 +1554,27 @@ let
                       usage = "";
                     }
                   )
-                  ++ lib.optional (info.example != null) (
+                  ++ lib.optional (exampleList != [ ]) (
                     section.make {
-                      description = "A configuration that satisfies the interface above.";
-                      language = "nix";
-                      title = "example";
-                      type = "example configuration";
-                      usage =
-                        if builtins.isString info.example then info.example else lib.generators.toPretty { } info.example;
+                      description =
+                        if defaultExample != null then "A configuration that satisfies the interface above." else "";
+                      language = if defaultExample != null then "nix" else "";
+                      problems =
+                        if defaultExample != null then inspectExample defaultExample.name defaultExample.value else [ ];
+                      sections = map (
+                        entry:
+                        section.make {
+                          description = "A configuration that satisfies the interface above.";
+                          language = "nix";
+                          problems = inspectExample entry.name entry.value;
+                          title = entry.name;
+                          type = "example configuration";
+                          usage = exampleUsage entry.value;
+                        }
+                      ) extraExamples;
+                      title = "examples";
+                      type = if defaultExample != null then "example configuration" else "";
+                      usage = if defaultExample != null then exampleUsage defaultExample.value else "";
                     }
                   );
                 source = sourceOf "modules" moduleName;
@@ -1600,6 +1721,7 @@ let
               entry:
               entry.section.sections == [ ]
               && entry.section.usage == ""
+              && (entry.section.examples or [ ]) == [ ]
               && entry.section.body == null
               && entry.section.bodyFile == null
             ) all;
@@ -1741,7 +1863,7 @@ let
                 type = lib.types.listOf lib.types.attrs;
               };
             };
-            description = "Reports every way a rendered document falls short of being usable: purpose unstated, usage missing, arguments untyped.";
+            description = "Reports every way a rendered document falls short of being usable: purpose unstated, usage missing, argument shape, language or type unstated, documentation missing, or malformed examples.";
           };
         };
       };
@@ -2457,6 +2579,7 @@ let
             bodyFile = null;
             description = "";
             documented = true;
+            examples = [ ];
             language = "";
             referencedDocs = { };
             source = null;
@@ -2473,6 +2596,7 @@ let
             bodyFile ? null,
             description ? "",
             documented ? true,
+            examples ? [ ],
             internal ? false,
             kind ? null,
             language ? "",
@@ -2490,6 +2614,7 @@ let
               description
               kind
               documented
+              examples
               internal
               language
               arguments
@@ -2512,6 +2637,15 @@ let
           let
             anchor = "<a id=\"${s.title}\"></a>";
             esc = lib.escapeShellArg;
+            exampleCall =
+              example:
+              if builtins.isAttrs example && builtins.isString (example.call or null) then example.call else "";
+            exampleResult =
+              example:
+              if builtins.isAttrs example && builtins.isString (example.result or null) then
+                example.result
+              else
+                "";
             head = "${lib.concatStringsSep "" (lib.genList (_: "#") depth)} ${s.title}";
             sourceLink =
               if fromDir != "" && lib.hasPrefix "${fromDir}/" sourcePath then
@@ -2568,6 +2702,13 @@ let
             "cat ${s.bodyFile} >> $out/README.md"
             "printf '\n' >> $out/README.md"
           ]
+          ++ lib.concatMap (
+            example:
+            [ "printf '```%s\n%s\n```\n\n' ${esc s.language} ${esc (exampleCall example)} >> $out/README.md" ]
+            ++ lib.optionals ((exampleResult example) != "") [
+              "printf '```%s\n%s\n```\n\n' ${esc s.language} ${esc (exampleResult example)} >> $out/README.md"
+            ]
+          ) (s.examples or [ ])
           ++ lib.concatMap (
             s:
             renderImpl {
@@ -2651,6 +2792,10 @@ let
               documented = {
                 description = "whether authored prose exists for the thing, false when it is undocumented";
                 type = lib.types.bool;
+              };
+              examples = {
+                description = "rendered { call, result } pairs emitted as paired fenced blocks under the section; function declarations author meta.examples entries with args and an optional description, and the call and result are derived from invoking the functor";
+                type = lib.types.listOf lib.types.attrs;
               };
               internal = {
                 description = "whether the thing belongs to the internal surface, which is published but not part of the flake's contract";
@@ -2945,6 +3090,10 @@ let
   optionsDoc =
     pkgs: depth: options:
     pkgs.writeText "options.md" (optionMarkdown depth options);
+  orderedExampleNames =
+    attrs:
+    lib.optionals (attrs ? default) [ "default" ]
+    ++ lib.filter (name: name != "default") (lib.attrNames attrs);
   readmeGateDescription = "Fails when a committed README differs from the generated documentation, or when README.md and checks/README.md disagree about a check.";
   renderPath = path: lib.concatStringsSep "." path;
   renderTestLinks =

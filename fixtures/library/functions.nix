@@ -14,9 +14,64 @@
         };
       };
       description = "Adds two numbers together.";
+      examples = {
+        alpha = {
+          args = {
+            a = 10;
+            b = 5;
+          };
+          description = "Adds ten and five.";
+        };
+        default = {
+          args = {
+            a = 1;
+            b = 2;
+          };
+          description = "Adds one and two.";
+        };
+      };
+    };
+  };
+  greet = {
+    __functor = _self: { name }: "hello ${name}";
+    meta = {
+      args.name = {
+        description = "the name to greet";
+        type = lib.types.str;
+      };
+      description = "Greets a name.";
+      examples.default = {
+        args.name = "world";
+        description = "Greets the world.";
+      };
     };
   };
   nested.shadowed = 1;
+  positionalAdd = {
+    __functor =
+      _self: a: b:
+      a + b;
+    meta = {
+      args = [
+        {
+          description = "left addend";
+          type = lib.types.int;
+        }
+        {
+          description = "right addend";
+          type = lib.types.int;
+        }
+      ];
+      description = "Adds two positional numbers together.";
+      examples.default = {
+        args = [
+          1
+          2
+        ];
+        description = "Adds one and two.";
+      };
+    };
+  };
   readOptions = {
     __functor = _self: { opts }: opts.enabled;
     meta = {

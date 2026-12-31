@@ -100,13 +100,30 @@ let
           section = exampleSection "withExample";
         in
         section != null
+        && section.sections == [ ]
         && lib.hasInfix "enabled = true" section.usage
+        && section.type == "example configuration"
         && section.description == "A configuration that satisfies the interface above.";
-      message = "a module that sets meta.example renders it under its Options section";
+      message = "a module's default example renders directly under the examples heading without a titled child section";
+    }
+    {
+      assertion =
+        let
+          section = exampleSection "withExamples";
+        in
+        lib.hasInfix "enabled = true" section.usage
+        &&
+          map (child: child.title) section.sections == [
+            "aaa"
+            "zzz"
+          ]
+        && lib.hasInfix "enabled = false" (lib.head section.sections).usage
+        && lib.hasInfix "enabled = true" (lib.last section.sections).usage;
+      message = "a module's other examples render as child sections keyed by title, sorted after the default rendered directly under examples";
     }
     {
       assertion = exampleSection "withoutExample" == null;
-      message = "a module that sets no meta.example renders no example section";
+      message = "a module that sets no meta.examples renders no examples section";
     }
     {
       assertion = map (section: section.title) (moduleEntry "systemdUnit").sections == [ "Options" ];
@@ -210,8 +227,10 @@ let
           mentions = needle: lib.any (lib.hasInfix needle) problems.problems;
           problems = exampleDocs "badExample";
         in
-        mentions "bogus.deep" && mentions "example.enabled";
-      message = "an example that sets an undeclared option or a mistyped value is reported as a documentation problem (problems: ${lib.concatStringsSep " | " (exampleDocs "badExample").problems})";
+        mentions "bogus.deep"
+        && mentions "example.enabled"
+        && lib.length (lib.filter (lib.hasInfix "example `bad` sets bogus.deep") problems.problems) == 1;
+      message = "an example that sets an undeclared option or a mistyped value is reported once as a documentation problem (problems: ${lib.concatStringsSep " | " (exampleDocs "badExample").problems})";
     }
     {
       assertion = (exampleDocs "packageExample").problems == [ ];
@@ -605,6 +624,210 @@ let
     }
     {
       assertion =
+        let
+          section = indexOf "examples" rfc145Function.sections;
+        in
+        section != null
+        &&
+          section.examples == [
+            {
+              call = "lib.add { a = 1; b = 2; }";
+              result = "3";
+            }
+          ]
+        && section.description == "Adds one and two."
+        && map (child: child.title) section.sections == [ "alpha" ]
+        &&
+          (lib.head section.sections).examples == [
+            {
+              call = "lib.add { a = 10; b = 5; }";
+              result = "15";
+            }
+          ]
+        && (lib.head section.sections).description == "Adds ten and five.";
+      message = "a function's examples take an attribute set of named args or a list of positional args, invoke the functor to evaluate each result, and render the derived call and result under the default heading or titled child sections";
+    }
+    {
+      assertion =
+        let
+          section =
+            indexOf "examples"
+              (inputs.self.lib.internal.document.function {
+                fn = functionFixture.positionalAdd;
+                name = "positionalAdd";
+                namespace = "lib";
+              }).sections;
+        in
+        section != null
+        &&
+          section.examples == [
+            {
+              call = "lib.positionalAdd 1 2";
+              result = "3";
+            }
+          ]
+        && section.description == "Adds one and two.";
+      message = "a function with positional meta.args takes a list of args, invoking the curried functor to derive the call text and result";
+    }
+    {
+      assertion =
+        let
+          section =
+            indexOf "examples"
+              (inputs.self.lib.internal.document.function {
+                fn = functionFixture.greet;
+                name = "greet";
+                namespace = "lib";
+              }).sections;
+        in
+        section != null
+        &&
+          section.examples == [
+            {
+              call = "lib.greet { name = \"world\"; }";
+              result = "\"hello world\"";
+            }
+          ];
+      message = "a function example returning a string renders its result as quoted Nix source";
+    }
+    {
+      assertion =
+        let
+          decl = functionFixture.positionalAdd // {
+            meta = functionFixture.positionalAdd.meta // {
+              examples.default = {
+                args = [ 1 ];
+                description = "Supplies too few positional arguments.";
+              };
+            };
+          };
+          section = inputs.self.lib.internal.document.function {
+            fn = decl;
+            name = "positionalAdd";
+            namespace = "lib";
+          };
+        in
+        lib.any (
+          problem: lib.hasInfix "supplies 1 positional arguments" problem && lib.hasInfix "takes 2" problem
+        ) section.problems
+        && !(lib.any (child: child.title == "examples") section.sections);
+      message = "a positional example with too few args is reported as an arity problem and renders no partial-application result";
+    }
+    {
+      assertion =
+        let
+          section = inputs.self.lib.internal.document.function {
+            fn = {
+              __functor = _self: _: null;
+              meta = {
+                args = { };
+                description = "Function whose example states no args.";
+                examples.default.description = "States no args.";
+              };
+            };
+            name = "probeMissingArgs";
+            namespace = "lib";
+          };
+        in
+        lib.any (lib.hasInfix "states no args, so it cannot be invoked") section.problems
+        && !(lib.any (child: child.title == "examples") section.sections);
+      message = "a malformed function example renders no call block, so the README cannot contain an invocation the example never stated";
+    }
+    {
+      assertion =
+        let
+          decl = functionFixture.add // {
+            meta = functionFixture.add.meta // {
+              examples = null;
+            };
+          };
+          section = inputs.self.lib.internal.document.function {
+            fn = decl;
+            name = "add";
+            namespace = "lib";
+          };
+        in
+        section.problems == [ ] && !(lib.any (child: child.title == "examples") section.sections);
+      message = "function meta.examples = null is treated as no examples, matching the module option default";
+    }
+    {
+      assertion =
+        let
+          lines = inputs.self.lib.internal.section.render {
+            depth = 4;
+            s = section;
+          };
+          section = indexOf "examples" rfc145Function.sections;
+        in
+        lib.length lines == 10
+        && lib.any (
+          line:
+          lib.hasPrefix "printf '```%s" line
+          && lib.hasInfix " nix " line
+          && lib.hasInfix "lib.add { a = 1; b = 2; }" line
+        ) lines
+        && lib.any (line: lib.hasPrefix "printf '```%s" line && lib.hasInfix " nix 3 >> " line) lines
+        && lib.any (line: lib.hasInfix "Adds one and two." line) lines
+        && lib.any (line: lib.hasInfix "Adds ten and five." line) lines
+        && !(lib.any (line: lib.hasInfix "##### default" line) lines)
+        && lib.any (line: lib.hasInfix "##### alpha" line) lines;
+      message = "a function's examples render their description prose and paired fenced nix blocks, the default directly under examples and the rest under headings titled by their key";
+    }
+    {
+      assertion =
+        let
+          built = inputs.self.lib.internal.documentation.build (
+            args
+            // {
+              library.probeBrokenExample = {
+                __functor = _self: _: null;
+                meta = {
+                  args = { };
+                  description = "Function whose examples are malformed.";
+                  examples = {
+                    broken.description = "States no args.";
+                    wrongDescription = {
+                      args = { };
+                      description = 42;
+                    };
+                  };
+                };
+              };
+            }
+          );
+        in
+        lib.any (
+          problem:
+          lib.hasInfix "broken" problem && lib.hasInfix "states no args, so it cannot be invoked" problem
+        ) built.problems
+        && lib.any (
+          problem:
+          lib.hasInfix "wrongDescription" problem && lib.hasInfix "description is not a string" problem
+        ) built.problems;
+      message = "missing args and a non-string description are reported as documentation problems";
+    }
+    {
+      assertion =
+        let
+          built = inputs.self.lib.internal.documentation.build (
+            args
+            // {
+              library.probeFailingExample = {
+                __functor = _self: _: null;
+                meta = {
+                  args = { };
+                  description = "Function whose example fails the functor's argument checks.";
+                  examples.default.args.nope = 1;
+                };
+              };
+            }
+          );
+        in
+        !(builtins.tryEval built.problems).success;
+      message = "an example whose args fail the functor's checks propagates as an evaluation failure instead of rendering an empty result block";
+    }
+    {
+      assertion =
         shadowedFunction.documented
         &&
           shadowedFunction.description
@@ -890,7 +1113,7 @@ let
       {
         meta = {
           description = "Enables the example subsystem.";
-          example = {
+          examples.bad = {
             bogus.deep = true;
             example.enabled = "yes";
           };
@@ -905,7 +1128,7 @@ let
       {
         meta = {
           description = "Sets a package-valued option in its worked example.";
-          example.probe.pkg = pkgs.hello;
+          examples.default.probe.pkg = pkgs.hello;
         };
         options.probe.pkg = lib.mkOption {
           default = null;
@@ -953,7 +1176,23 @@ let
       {
         meta = {
           description = "Enables the example subsystem.";
-          example.example.enabled = true;
+          examples.default.example.enabled = true;
+        };
+        options.example.enabled = lib.mkOption {
+          default = false;
+          type = lib.types.bool;
+        };
+      };
+    withExamples =
+      { lib, ... }:
+      {
+        meta = {
+          description = "Enables the example subsystem with more than one worked example.";
+          examples = {
+            aaa.example.enabled = false;
+            default.example.enabled = true;
+            zzz.example.enabled = true;
+          };
         };
         options.example.enabled = lib.mkOption {
           default = false;
@@ -987,7 +1226,7 @@ let
         };
       };
   };
-  exampleSection = name: indexOf "example" (moduleEntry name).sections;
+  exampleSection = name: indexOf "examples" (moduleEntry name).sections;
   failingAssertion =
     builtins.tryEval
       (lib.evalModules {

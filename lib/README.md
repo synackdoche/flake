@@ -188,7 +188,7 @@ lib.internal.document.app { app, name }
 
 Documents one app: how to run it and what its meta.description says.
 
-*Source:* [lib/default.nix:881](default.nix)
+*Source:* [lib/default.nix:977](default.nix)
 
 <a id="check"></a>
 
@@ -208,7 +208,7 @@ lib.internal.document.check { check, name, system }
 
 Documents one check: how to build it and the assertions it makes.
 
-*Source:* [lib/default.nix:897](default.nix)
+*Source:* [lib/default.nix:993](default.nix)
 
 <a id="configuration"></a>
 
@@ -228,7 +228,7 @@ lib.internal.document.configuration { configuration, name, source }
 
 Documents one NixOS configuration: how to build it, the description the host states for itself and its host name and system.
 
-*Source:* [lib/default.nix:917](default.nix)
+*Source:* [lib/default.nix:1013](default.nix)
 
 <a id="function"></a>
 
@@ -242,16 +242,16 @@ lib.internal.document.function { fn, internal, name, namespace, position, sectio
 
 *Arguments:*
 
-- `fn` (`*anything*`): the declaration being documented, carrying meta.description and, when callable, meta.args
+- `fn` (`*anything*`): the declaration being documented, carrying meta.description, meta.args when callable, and meta.examples keyed by example title, each entry giving args (an attribute set for named arguments or a list for positional ones) and an optional description, with the default key rendered directly under examples, other keys as titled child sections sorted by title, and each call and result derived by invoking the functor
 - `internal` (`*boolean*`): whether the function is outside the public surface, whose documentation may be omitted
 - `name` (`*string*`): attribute name of the function, used to find its doc block
 - `namespace` (`*string*`): attribute path the function is reachable from, `lib` by default
 - `position` (`*null or (attribute set)*`): { file, line, path } where the function is bound, null when it is not bound in a source file
 - `sections` (`*list of (attribute set)*`): child sections already rendered for the function, such as the options of an exported type
 
-Documents one exported function from the metadata it declares: how to call it, what it is for and what each argument is.
+Documents one exported function from the metadata it declares: how to call it, what it is for, what each argument is, and the worked examples its meta.examples states with their calls and results derived by invoking the functor.
 
-*Source:* [lib/default.nix:937](default.nix)
+*Source:* [lib/default.nix:1033](default.nix)
 
 <a id="package"></a>
 
@@ -272,7 +272,7 @@ lib.internal.document.package { checks, formatter, name, package }
 
 Documents one package: how to run it when it has a mainProgram, how to build it otherwise, what its meta.description says, and which checks it is tested by.
 
-*Source:* [lib/default.nix:969](default.nix)
+*Source:* [lib/default.nix:1065](default.nix)
 
 <a id="template"></a>
 
@@ -292,7 +292,7 @@ lib.internal.document.template { name, template, url }
 
 Documents one template: how to initialise a flake from it and the description its flake states.
 
-*Source:* [lib/default.nix:993](default.nix)
+*Source:* [lib/default.nix:1089](default.nix)
 
 <a id="value"></a>
 
@@ -315,7 +315,7 @@ lib.internal.document.value { internal, name, namespace, position, sections, val
 
 Documents one exported value from the metadata it declares: what it is, the type label it states and where it is defined.
 
-*Source:* [lib/default.nix:1013](default.nix)
+*Source:* [lib/default.nix:1109](default.nix)
 
 <a id="documentation"></a>
 
@@ -352,7 +352,7 @@ lib.internal.documentation.build { apps, checks, configurations, description, fl
 
 Builds the documentation of a flake: one document per group of outputs, the modules, and the root index that links them.
 
-*Source:* [lib/default.nix:1657](default.nix)
+*Source:* [lib/default.nix:1779](default.nix)
 
 <a id="problems"></a>
 
@@ -370,9 +370,9 @@ lib.internal.documentation.problems { description, requireInternalDocumentation,
 - `requireInternalDocumentation` (`*boolean*`): whether an internal export must state meta.description too, false when the internal surface may stay opaque
 - `sections` (`*list of (attribute set)*`): the rendered sections that are inspected
 
-Reports every way a rendered document falls short of being usable: purpose unstated, usage missing, arguments untyped.
+Reports every way a rendered document falls short of being usable: purpose unstated, usage missing, argument shape, language or type unstated, documentation missing, or malformed examples.
 
-*Source:* [lib/default.nix:1729](default.nix)
+*Source:* [lib/default.nix:1851](default.nix)
 
 <a id="flake"></a>
 
@@ -398,7 +398,7 @@ lib.internal.flake.args { checks, description, flake, pkgs, root }
 
 Derives the arguments that document a flake, from the flake itself, so a repository states nothing about its own documentation.
 
-*Source:* [lib/default.nix:1849](default.nix)
+*Source:* [lib/default.nix:1971](default.nix)
 
 <a id="description"></a>
 
@@ -416,7 +416,7 @@ lib.internal.flake.description { root }
 
 Reads the description a flake states about itself, which is the only statement of what the flake is for.
 
-*Source:* [lib/default.nix:1877](default.nix)
+*Source:* [lib/default.nix:1999](default.nix)
 
 <a id="gate"></a>
 
@@ -441,7 +441,7 @@ lib.internal.gate.docs { checks, flake, pkgs, root }
 
 Fails evaluation when the documentation of a flake is incomplete, so a repository can make its documentation a check instead of a convention.
 
-*Source:* [lib/default.nix:2216](default.nix)
+*Source:* [lib/default.nix:2338](default.nix)
 
 <a id="flakeCycles"></a>
 
@@ -461,7 +461,7 @@ lib.internal.gate.flakeCycles { allowFollows, pkgs, root }
 
 Fails a flake whose flake.lock contains a dependency cycle, so derived flakes cannot depend on each other in a loop unless the cycle is declared as resolved.
 
-*Source:* [lib/default.nix:2240](default.nix)
+*Source:* [lib/default.nix:2362](default.nix)
 
 <a id="flakeInputs"></a>
 
@@ -481,7 +481,7 @@ lib.internal.gate.flakeInputs { ignore, pkgs, root }
 
 Fails a flake whose flake.lock pins a path input that resolves outside the repository, because such a flake builds only where that path exists.
 
-*Source:* [lib/default.nix:2260](default.nix)
+*Source:* [lib/default.nix:2382](default.nix)
 
 <a id="readme"></a>
 
@@ -515,7 +515,7 @@ lib.internal.gate.readme { apps, checks, configurations, description, flake, for
 
 Fails when a committed README differs from the generated documentation, or when README.md and checks/README.md disagree about a check.
 
-*Source:* [lib/default.nix:2280](default.nix)
+*Source:* [lib/default.nix:2402](default.nix)
 
 <a id="message"></a>
 
@@ -541,7 +541,7 @@ lib.internal.message.assertion { at, condition, expected, fix, violation }
 
 Builds an assertion record whose message states the violation, what was expected and how to fix it.
 
-*Source:* [lib/default.nix:2402](default.nix)
+*Source:* [lib/default.nix:2524](default.nix)
 
 <a id="problems"></a>
 
@@ -560,7 +560,7 @@ lib.internal.message.problems { assertions, options }
 
 Reports assertion messages that do not name a declared option, or that omit the expected value and the fix.
 
-*Source:* [lib/default.nix:2430](default.nix)
+*Source:* [lib/default.nix:2552](default.nix)
 
 <a id="section"></a>
 
@@ -584,14 +584,14 @@ lib.internal.section.group { body, sections, title }
 
 Groups child sections under one title, for a part of the document that is itself not a usable thing.
 
-*Source:* [lib/default.nix:2613](default.nix)
+*Source:* [lib/default.nix:2754](default.nix)
 
 <a id="make"></a>
 
 ### make
 
 ```nix
-lib.internal.section.make { arguments, body, bodyFile, description, documented, internal, kind, language, problems, sections, source, tests, title, type, usage }
+lib.internal.section.make { arguments, body, bodyFile, description, documented, examples, internal, kind, language, problems, sections, source, tests, title, type, usage }
 ```
 
 *Type:* function
@@ -603,6 +603,7 @@ lib.internal.section.make { arguments, body, bodyFile, description, documented, 
 - `bodyFile` (`*null or absolute path*`): path to a rendered markdown fragment appended after the description
 - `description` (`*string*`): sentence saying what the thing is for, empty when the title says it
 - `documented` (`*boolean*`): whether authored prose exists for the thing, false when it is undocumented
+- `examples` (`*list of (attribute set)*`): rendered { call, result } pairs emitted as paired fenced blocks under the section; function declarations author meta.examples entries with args and an optional description, and the call and result are derived from invoking the functor
 - `internal` (`*boolean*`): whether the thing belongs to the internal surface, which is published but not part of the flake's contract
 - `kind` (`*null or string*`): what sort of thing it is when the doc block describes it, function or value, null for sections that are not library exports
 - `language` (`*string*`): code fence language of the usage snippet, for example nix or sh
@@ -616,7 +617,7 @@ lib.internal.section.make { arguments, body, bodyFile, description, documented, 
 
 One documented thing: what it is, how to call or import it, what its arguments are and any child sections.
 
-*Source:* [lib/default.nix:2633](default.nix)
+*Source:* [lib/default.nix:2774](default.nix)
 
 <a id="render"></a>
 
@@ -636,7 +637,7 @@ lib.internal.section.render { depth, fromDir, s }
 
 Renders one section into the shell lines that append it to `$out/README.md`, which the caller creates.
 
-*Source:* [lib/default.nix:2701](default.nix)
+*Source:* [lib/default.nix:2846](default.nix)
 
 <a id="tests"></a>
 
@@ -654,7 +655,7 @@ lib.internal.section.tests { tests }
 
 Renders the test links of a section: a markdown link when the check is documented, plain text when it is not.
 
-*Source:* [lib/default.nix:2721](default.nix)
+*Source:* [lib/default.nix:2866](default.nix)
 
 <a id="write"></a>
 
@@ -676,7 +677,7 @@ lib.internal.section.write { description, fromDir, name, pkgs, sections }
 
 Writes one document: a heading, the statement of purpose, and the sections rendered in order.
 
-*Source:* [lib/default.nix:2731](default.nix)
+*Source:* [lib/default.nix:2876](default.nix)
 
 <a id="shells"></a>
 
@@ -700,5 +701,5 @@ lib.internal.shells.dev { devShellConfig, pkgs, preCommit }
 
 Shell environment carrying the formatter's packages and its shell hook.
 
-*Source:* [lib/default.nix:2815](default.nix)
+*Source:* [lib/default.nix:2960](default.nix)
 

@@ -10,6 +10,29 @@ in
     };
     value = 42;
   };
+  combine = {
+    __functor = _self: { a, b }: a + b;
+    meta = {
+      args = {
+        a = {
+          description = "left addend";
+          type = lib.types.int;
+        };
+        b = {
+          description = "right addend";
+          type = lib.types.int;
+        };
+      };
+      description = "Sums two named arguments.";
+      examples.default = {
+        args = {
+          a = 1;
+          b = 2;
+        };
+        description = "Sums one and two.";
+      };
+    };
+  };
   double = {
     __functor = _self: { x }: x * 2;
     meta = {

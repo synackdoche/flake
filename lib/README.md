@@ -150,7 +150,7 @@ lib.internal.docs.tree { apps, checks, configurations, description, flake, forma
 - `configurations` (`*attribute set*`): attrset of NixOS configurations to document
 - `description` (`*string*`): sentence saying what this flake is for
 - `flake` (`*null or (attribute set)*`): the flake whose modules are documented, supplying the module arguments a blueprint system provides
-- `formatter` (`*null or package*`): the derivation exposed as the flake formatter for this system
+- `formatter` (`*null or package*`): the derivation exposed as the flake formatter for this system, documented and run over code snippets
 - `internalLibrary` (`*attribute set*`): attrset of functions documented only in lib/README.md
 - `library` (`*attribute set*`): attrset of functions to document in the index
 - `modules` (`*attribute set*`): attrset of NixOS modules to document
@@ -338,7 +338,7 @@ lib.internal.documentation.build { apps, checks, configurations, description, fl
 - `configurations` (`*attribute set*`): attrset of NixOS configurations to document
 - `description` (`*string*`): statement of what the flake is for, shown at the top of every document
 - `flake` (`*null or (attribute set)*`): the flake whose modules are documented, supplying the module arguments a blueprint system provides
-- `formatter` (`*null or package*`): derivation exposed as the flake formatter, documented as `nix fmt`
+- `formatter` (`*null or package*`): derivation exposed as the flake formatter, documented as `nix fmt` and run over code snippets before they are written
 - `internalLibrary` (`*attribute set*`): attrset of functions documented as part of the internal surface
 - `library` (`*attribute set*`): attrset of functions documented as part of the public surface
 - `modules` (`*attribute set*`): attrset of NixOS modules to document
@@ -500,7 +500,7 @@ lib.internal.gate.readme { apps, checks, configurations, description, flake, for
 - `configurations` (`*attribute set*`): attrset of NixOS configurations to document
 - `description` (`*string*`): sentence saying what this flake is for
 - `flake` (`*null or (attribute set)*`): the flake whose modules are documented, supplying the module arguments a blueprint system provides
-- `formatter` (`*null or package*`): the derivation exposed as the flake formatter for this system
+- `formatter` (`*null or package*`): the derivation exposed as the flake formatter for this system, documented and run over code snippets
 - `internalLibrary` (`*attribute set*`): attrset of functions documented only in lib/README.md
 - `library` (`*attribute set*`): attrset of functions to document in the index
 - `modules` (`*attribute set*`): attrset of NixOS modules to document
@@ -584,7 +584,7 @@ lib.internal.section.group { body, sections, title }
 
 Groups child sections under one title, for a part of the document that is itself not a usable thing.
 
-*Source:* [lib/default.nix:2754](default.nix)
+*Source:* [lib/default.nix:2793](default.nix)
 
 <a id="make"></a>
 
@@ -617,14 +617,14 @@ lib.internal.section.make { arguments, body, bodyFile, description, documented, 
 
 One documented thing: what it is, how to call or import it, what its arguments are and any child sections.
 
-*Source:* [lib/default.nix:2774](default.nix)
+*Source:* [lib/default.nix:2813](default.nix)
 
 <a id="render"></a>
 
 ### render
 
 ```nix
-lib.internal.section.render { depth, fromDir, s }
+lib.internal.section.render { depth, formatter, fromDir, s }
 ```
 
 *Type:* function
@@ -632,12 +632,13 @@ lib.internal.section.render { depth, fromDir, s }
 *Arguments:*
 
 - `depth` (`*signed integer*`): heading level of the section, 2 for a top-level section of a document
+- `formatter` (`*string*`): formatter executable applied to code blocks using the fence language as the file extension, empty to render them verbatim
 - `fromDir` (`*string*`): directory the rendered document lives in, so source links resolve relative to it
 - `s` (`*attribute set*`): the section to render
 
 Renders one section into the shell lines that append it to `$out/README.md`, which the caller creates.
 
-*Source:* [lib/default.nix:2846](default.nix)
+*Source:* [lib/default.nix:2885](default.nix)
 
 <a id="tests"></a>
 
@@ -655,14 +656,14 @@ lib.internal.section.tests { tests }
 
 Renders the test links of a section: a markdown link when the check is documented, plain text when it is not.
 
-*Source:* [lib/default.nix:2866](default.nix)
+*Source:* [lib/default.nix:2909](default.nix)
 
 <a id="write"></a>
 
 ### write
 
 ```nix
-lib.internal.section.write { description, fromDir, name, pkgs, sections }
+lib.internal.section.write { description, formatter, fromDir, name, pkgs, sections }
 ```
 
 *Type:* function
@@ -670,6 +671,7 @@ lib.internal.section.write { description, fromDir, name, pkgs, sections }
 *Arguments:*
 
 - `description` (`*string*`): statement of what the flake is for, printed under the title; when name is empty its first line titles the document and the rest of it is printed under that title
+- `formatter` (`*null or package*`): formatter package whose executable runs on code snippets before they are written, null to render them verbatim
 - `fromDir` (`*string*`): directory the rendered document lives in, so source links resolve relative to it
 - `name` (`*string*`): title of the document, the first line of the description when it is empty
 - `pkgs` (`*attribute set*`): nixpkgs package set the document derivation is built with
@@ -677,7 +679,7 @@ lib.internal.section.write { description, fromDir, name, pkgs, sections }
 
 Writes one document: a heading, the statement of purpose, and the sections rendered in order.
 
-*Source:* [lib/default.nix:2876](default.nix)
+*Source:* [lib/default.nix:2919](default.nix)
 
 <a id="shells"></a>
 
@@ -701,5 +703,5 @@ lib.internal.shells.dev { devShellConfig, pkgs, preCommit }
 
 Shell environment carrying the formatter's packages and its shell hook.
 
-*Source:* [lib/default.nix:2960](default.nix)
+*Source:* [lib/default.nix:3007](default.nix)
 

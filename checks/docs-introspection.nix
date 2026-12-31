@@ -755,23 +755,67 @@ let
         let
           lines = inputs.self.lib.internal.section.render {
             depth = 4;
+            formatter = lib.getExe inputs.self.formatter.${pkgs.stdenv.hostPlatform.system};
             s = section;
           };
           section = indexOf "examples" rfc145Function.sections;
         in
-        lib.length lines == 10
+        lib.length lines == 14
+        && lib.any (
+          line:
+          lib.hasPrefix "formatted=$(formatCode nix " line && lib.hasInfix "lib.add { a = 1; b = 2; }" line
+        ) lines
+        && lib.any (
+          line: lib.hasPrefix "formatted=$(formatCode nix " line && lib.hasInfix "formatCode nix 3)" line
+        ) lines
         && lib.any (
           line:
           lib.hasPrefix "printf '```%s" line
           && lib.hasInfix " nix " line
-          && lib.hasInfix "lib.add { a = 1; b = 2; }" line
+          && lib.hasInfix "\"$formatted\"" line
         ) lines
-        && lib.any (line: lib.hasPrefix "printf '```%s" line && lib.hasInfix " nix 3 >> " line) lines
         && lib.any (line: lib.hasInfix "Adds one and two." line) lines
         && lib.any (line: lib.hasInfix "Adds ten and five." line) lines
         && !(lib.any (line: lib.hasInfix "##### default" line) lines)
         && lib.any (line: lib.hasInfix "##### alpha" line) lines;
       message = "a function's examples render their description prose and paired fenced nix blocks, the default directly under examples and the rest under headings titled by their key";
+    }
+    {
+      assertion =
+        let
+          formatter = lib.getExe inputs.self.formatter.${pkgs.stdenv.hostPlatform.system};
+          lines = inputs.self.lib.internal.section.render {
+            inherit formatter;
+            depth = 2;
+            s = inputs.self.lib.internal.section.make {
+              language = "sh";
+              title = "probe";
+              usage = "nix run .#probe";
+            };
+          };
+        in
+        lib.any (
+          line:
+          lib.hasInfix "formatted=$(formatCode sh 'nix run .#probe' 2>/dev/null)" line
+          && lib.hasInfix "formatted='nix run .#probe'" line
+        ) lines;
+      message = "code blocks other than nix, such as sh, are passed to the flake formatter with their language as the file extension, keeping them verbatim when no formatter matches or parsing fails";
+    }
+    {
+      assertion =
+        let
+          command = builtins.unsafeDiscardStringContext file.doc.buildCommand;
+          documented = inputs.self.lib.internal.documentation.build args;
+          file = lib.findFirst (entry: entry.relative == "lib/README.md") null documented.files;
+          formatter = builtins.unsafeDiscardStringContext (
+            lib.getExe inputs.self.formatter.${pkgs.stdenv.hostPlatform.system}
+          );
+        in
+        lib.hasInfix formatter command
+        && lib.hasInfix "formatCode()" command
+        && lib.hasInfix "snippet.$1" command
+        && !(lib.hasInfix "nixfmt" command);
+      message = "documentation formats code snippets with the flake's formatter implementation, using the fence language as the file extension instead of a hardcoded nixfmt";
     }
     {
       assertion =

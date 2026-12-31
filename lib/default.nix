@@ -660,7 +660,7 @@ let
                 type = lib.types.nullOr lib.types.attrs;
               };
               formatter = {
-                description = "the derivation exposed as the flake formatter for this system";
+                description = "the derivation exposed as the flake formatter for this system, documented and run over code snippets";
                 type = lib.types.nullOr lib.types.package;
               };
               internalLibrary = {
@@ -1277,7 +1277,7 @@ let
             files = map (group: {
               inherit (group) relative;
               doc = section.write {
-                inherit pkgs;
+                inherit formatter pkgs;
                 description = "${firstLine description} — ${lib.toLower group.title}";
                 fromDir =
                   let
@@ -1691,7 +1691,7 @@ let
               ) groupDocuments
             );
             root = section.write {
-              inherit description pkgs;
+              inherit description formatter pkgs;
               inherit sections;
             };
           };
@@ -1799,7 +1799,7 @@ let
                 type = lib.types.nullOr lib.types.attrs;
               };
               formatter = {
-                description = "derivation exposed as the flake formatter, documented as `nix fmt`";
+                description = "derivation exposed as the flake formatter, documented as `nix fmt` and run over code snippets before they are written";
                 type = lib.types.nullOr lib.types.package;
               };
               internalLibrary = {
@@ -2422,7 +2422,7 @@ let
                 type = lib.types.nullOr lib.types.attrs;
               };
               formatter = {
-                description = "the derivation exposed as the flake formatter for this system";
+                description = "the derivation exposed as the flake formatter for this system, documented and run over code snippets";
                 type = lib.types.nullOr lib.types.package;
               };
               internalLibrary = {
@@ -2632,10 +2632,28 @@ let
           {
             depth,
             s,
+            formatter ? "",
             fromDir ? "",
           }:
           let
             anchor = "<a id=\"${s.title}\"></a>";
+            codeBlock =
+              {
+                text,
+                fallback ? false,
+              }:
+              if s.language != "" && formatter != "" then
+                [
+                  (
+                    if fallback then
+                      "formatted=$(formatCode ${esc extension} ${esc text} 2>/dev/null) || formatted=${esc text}"
+                    else
+                      "formatted=$(formatCode ${esc extension} ${esc text}) || exit 1"
+                  )
+                  "printf '```%s\\n%s\\n```\\n\\n' ${esc s.language} \"$formatted\" >> $out/README.md"
+                ]
+              else
+                [ "printf '```%s\\n%s\\n```\\n\\n' ${esc s.language} ${esc text} >> $out/README.md" ];
             esc = lib.escapeShellArg;
             exampleCall =
               example:
@@ -2646,6 +2664,7 @@ let
                 example.result
               else
                 "";
+            extension = if builtins.match "[A-Za-z0-9]+" s.language != null then s.language else "txt";
             head = "${lib.concatStringsSep "" (lib.genList (_: "#") depth)} ${s.title}";
             sourceLink =
               if fromDir != "" && lib.hasPrefix "${fromDir}/" sourcePath then
@@ -2658,9 +2677,10 @@ let
             "printf '%s\n\n' ${esc anchor} >> $out/README.md"
             "printf '%s\n\n' ${esc head} >> $out/README.md"
           ]
-          ++ lib.optionals (s.usage != "") [
-            "printf '```%s\n%s\n```\n\n' ${esc s.language} ${esc s.usage} >> $out/README.md"
-          ]
+          ++ lib.optionals (s.usage != "") (codeBlock {
+            fallback = true;
+            text = s.usage;
+          })
           ++ lib.optionals (s.type != "") [
             "printf '*Type:* %s\n\n' ${esc s.type} >> $out/README.md"
           ]
@@ -2704,15 +2724,15 @@ let
           ]
           ++ lib.concatMap (
             example:
-            [ "printf '```%s\n%s\n```\n\n' ${esc s.language} ${esc (exampleCall example)} >> $out/README.md" ]
-            ++ lib.optionals ((exampleResult example) != "") [
-              "printf '```%s\n%s\n```\n\n' ${esc s.language} ${esc (exampleResult example)} >> $out/README.md"
-            ]
+            codeBlock { text = exampleCall example; }
+            ++ lib.optionals ((exampleResult example) != "") (codeBlock {
+              text = exampleResult example;
+            })
           ) (s.examples or [ ])
           ++ lib.concatMap (
             s:
             renderImpl {
-              inherit s fromDir;
+              inherit s fromDir formatter;
               depth = depth + 1;
             }
           ) s.sections;
@@ -2722,11 +2742,13 @@ let
             pkgs,
             description,
             sections,
+            formatter ? null,
             fromDir ? "",
             name ? "",
           }:
           let
             body = if name == "" then descriptionBody description else description;
+            formatterExecutable = if formatter == null then "" else lib.getExe formatter;
             title = if name == "" then firstLine description else name;
           in
           pkgs.stdenv.mkDerivation {
@@ -2734,12 +2756,29 @@ let
               mkdir -p $out
               printf '# %s\n\n' ${lib.escapeShellArg title} > $out/README.md
               ${lib.optionalString (body != "") "printf '%s\\n\\n' ${lib.escapeShellArg body} >> $out/README.md"}
+              ${lib.optionalString (formatterExecutable != "") ''
+                formatCode() {
+                  snippet_dir=$(mktemp -d)
+                  snippet="snippet.$1"
+                  printf '{ }\n' > "$snippet_dir/flake.nix"
+                  printf '%s\n' "$2" > "$snippet_dir/$snippet"
+                  if ! (cd "$snippet_dir" && ${lib.escapeShellArg formatterExecutable} "$snippet" >/dev/null 2>&1); then
+                    echo "documentation: formatter failed on code snippet:" >&2
+                    printf '%s\n' "$2" >&2
+                    rm -rf "$snippet_dir"
+                    return 1
+                  fi
+                  cat "$snippet_dir/$snippet"
+                  rm -rf "$snippet_dir"
+                }
+              ''}
               ${lib.concatStringsSep "\n" (
                 lib.concatMap (
                   s:
                   renderImpl {
                     inherit s fromDir;
                     depth = 2;
+                    formatter = formatterExecutable;
                   }
                 ) sections
               )}
@@ -2849,6 +2888,10 @@ let
                 description = "heading level of the section, 2 for a top-level section of a document";
                 type = lib.types.int;
               };
+              formatter = {
+                description = "formatter executable applied to code blocks using the fence language as the file extension, empty to render them verbatim";
+                type = lib.types.str;
+              };
               fromDir = {
                 description = "directory the rendered document lives in, so source links resolve relative to it";
                 type = lib.types.str;
@@ -2878,6 +2921,10 @@ let
               description = {
                 description = "statement of what the flake is for, printed under the title; when name is empty its first line titles the document and the rest of it is printed under that title";
                 type = lib.types.str;
+              };
+              formatter = {
+                description = "formatter package whose executable runs on code snippets before they are written, null to render them verbatim";
+                type = lib.types.nullOr lib.types.package;
               };
               fromDir = {
                 description = "directory the rendered document lives in, so source links resolve relative to it";

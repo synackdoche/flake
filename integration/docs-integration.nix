@@ -157,6 +157,9 @@ in
     grep -q '^## triple$' lib/README.md || fail "all-types: lib/README.md documents no positional-argument function"
     grep -q 'lib.triple 4' lib/README.md || fail "all-types: the positional function example does not derive its call text"
     grep -q '^12$' lib/README.md || fail "all-types: the positional function example does not derive its result"
+    grep -q '^lib.combine {$' lib/README.md || fail "all-types: the function example call is not formatted by the flake formatter"
+    grep -q '^  a = 1;$' lib/README.md || fail "all-types: the formatted function example call is missing its first argument"
+    grep -q '^  b = 2;$' lib/README.md || fail "all-types: the formatted function example call is missing its second argument"
 
     nix eval --json "path:$PWD#lib.double" --apply 'f: builtins.isFunction f' 2>/dev/null | grep -q true || fail "all-types: a documented function is published as a plain lambda, so builtins.isFunction holds"
     nix eval --json "path:$PWD#lib.double" --apply 'f: f { x = 3; }' 2>/dev/null | grep -q 6 || fail "all-types: the published function returns what the declaration it documents returns"
@@ -188,6 +191,19 @@ in
     grep -q 'preCommitHooks' README.md \
       && fail "all-types: the README documents the base flake's functor arguments, which the client does not accept"
     pass "a client's own functor is documented with its own call shape, and the base flake's functor is not documented there"
+
+    cp "$repo/integration/fixtures/consumer-formatter/formatter.nix" formatter.nix
+    git add formatter.nix
+    commit "replace the formatter with the consumer's own"
+    nix run .#docs > "$work/alltypes-consumer-docs.log" 2>&1 \
+      || fail "consumer formatter: the docs app failed: $(tail -3 "$work/alltypes-consumer-docs.log")"
+    grep -q '^consumer\.double { x = 3; }$' lib/README.md \
+      || fail "consumer formatter: the client's formatter did not format the function example"
+    grep -q '^consumer\.combine { a = 1; b = 2; }$' lib/README.md \
+      || fail "consumer formatter: the client's formatter did not replace the base formatter's multiline formatting"
+    grep -q 'lib\.double\|lib\.combine' lib/README.md \
+      && fail "consumer formatter: the README still carries output from the base formatter"
+    pass "a client that replaces formatter.nix formats its documented code blocks with its own formatter, not the base flake's"
   '';
   check-mode = suite "check-mode" ''
     cd "$repo"

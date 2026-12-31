@@ -58,5 +58,8 @@ let
 in
 formatter
 // {
-  meta.description = "treefmt wrapper running deadnix, flake-edit, pedantix and statix with the canonical configuration.";
+  meta = {
+    description = "treefmt wrapper running deadnix, flake-edit, pedantix and statix with the canonical configuration.";
+    mainProgram = "treefmt";
+  };
 }

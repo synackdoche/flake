@@ -261,10 +261,7 @@
               inherit meta;
             };
         in
-        if __functor != null || ((generated.lib or { }) ? __functor) then
-          outputs
-        else
-          builtins.removeAttrs outputs [ "__functor" ];
+        if __functor != null then outputs else builtins.removeAttrs outputs [ "__functor" ];
       mixinMeta = rootMeta // {
         args = rootMeta.args // {
           systems = rootMeta.args.systems // {

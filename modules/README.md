@@ -52,27 +52,23 @@ Hand-written documentation the module links under Additional Documentation, keye
 
 ### examples
 
+*Type:* example configuration
+
+A configuration that satisfies the interface above.
+
 ```nix
 {
   meta = {
     description = "An example";
-    examples = {
-      default = {
-        optionA = "example";
-        optionB = 42;
-      };
+    examples.default = {
+      optionA = "example";
+      optionB = 42;
     };
-    referencedDocs = {
-      usage = {
-        description = "How to use the option example";
-        path = "USAGE.md";
-      };
+    referencedDocs.usage = {
+      description = "How to use the option example";
+      path = "USAGE.md";
     };
   };
 }
 ```
-
-*Type:* example configuration
-
-A configuration that satisfies the interface above.
 

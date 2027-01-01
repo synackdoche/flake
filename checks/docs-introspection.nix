@@ -101,7 +101,7 @@ let
         in
         section != null
         && section.sections == [ ]
-        && lib.hasInfix "enabled = true" section.usage
+        && lib.hasInfix "enabled = true" (lib.head section.blocks).text
         && section.type == "example configuration"
         && section.description == "A configuration that satisfies the interface above.";
       message = "a module's default example renders directly under the examples heading without a titled child section";
@@ -111,14 +111,14 @@ let
         let
           section = exampleSection "withExamples";
         in
-        lib.hasInfix "enabled = true" section.usage
+        lib.hasInfix "enabled = true" (lib.head section.blocks).text
         &&
           map (child: child.title) section.sections == [
             "aaa"
             "zzz"
           ]
-        && lib.hasInfix "enabled = false" (lib.head section.sections).usage
-        && lib.hasInfix "enabled = true" (lib.last section.sections).usage;
+        && lib.hasInfix "enabled = false" (lib.head (lib.head section.sections).blocks).text
+        && lib.hasInfix "enabled = true" (lib.head (lib.last section.sections).blocks).text;
       message = "a module's other examples render as child sections keyed by title, sorted after the default rendered directly under examples";
     }
     {
@@ -259,6 +259,55 @@ let
         in
         !errorText.success;
       message = "a positional argument rejected by its declared type fails with a type error, not a missing attribute name";
+    }
+    {
+      assertion =
+        let
+          named = inputs.self.lib.internal.buildDocumented.function {
+            name = "probeNamedReturns";
+            value = namedDecl;
+          };
+          namedBad = builtins.tryEval (named {
+            value = "wrong";
+          });
+          namedDecl = {
+            __functor = _self: { value }: value;
+            meta = {
+              args.value.type = lib.types.anything;
+              description = "Returns its value after checking the declared result type.";
+              returns = {
+                description = "an integer result";
+                type = lib.types.int;
+              };
+            };
+          };
+          namedGood = builtins.tryEval (named {
+            value = 1;
+          });
+          positional = inputs.self.lib.internal.buildDocumented.function {
+            name = "probePositionalReturns";
+            value = positionalDecl;
+          };
+          positionalBad = builtins.tryEval (positional 1 2);
+          positionalDecl = {
+            __functor =
+              _self: a: b:
+              "${toString (a + b)}";
+            meta = {
+              args = [
+                { type = lib.types.int; }
+                { type = lib.types.int; }
+              ];
+              description = "Returns a string despite declaring an integer result.";
+              returns = {
+                description = "an integer result";
+                type = lib.types.int;
+              };
+            };
+          };
+        in
+        namedGood.success && namedGood.value == 1 && !namedBad.success && !positionalBad.success;
+      message = "buildDocumented.function enforces meta.returns type on both named and positional functor results";
     }
     {
       assertion =
@@ -408,8 +457,34 @@ let
       message = "a library with public and internal functions states which is which, in one document, under Public and Internal headings";
     }
     {
-      assertion = builtins.attrNames inputs.self.lib == [ "internal" ];
-      message = "the whole library is internal, because a consuming repository calls the base flake directly and the callable mixin supplies the documentation arguments, the gates, the pre-commit hook set and the development shell";
+      assertion =
+        builtins.attrNames inputs.self.lib == [
+          "internal"
+          "resultEvals"
+          "types"
+        ];
+      message = "the library exposes resultEvals and lib.types publicly while keeping the rest internal, because consumers pass result evaluators and type declarations into metadata and call the base flake directly for everything else";
+    }
+    {
+      assertion =
+        builtins.attrNames inputs.self.lib.types == [
+          "moduleConfiguration"
+          "outputs"
+          "resultBlock"
+          "resultValue"
+        ]
+        && inputs.self.lib.types.outputs.check { }
+        && inputs.self.lib.types.moduleConfiguration.check { }
+        && inputs.self.lib.types.resultValue.check "value"
+        && inputs.self.lib.types.resultBlock.check {
+          __docResultBlock = {
+            format = true;
+            language = "nix";
+            text = "x";
+          };
+        }
+        && !(inputs.self.lib.types.resultBlock.check { });
+      message = "lib.types defines only the flake's return value types instead of re-exporting the nixpkgs type set";
     }
     {
       assertion = builtins.attrNames inputs.self.lib.internal != [ ];
@@ -486,8 +561,8 @@ let
         args.modules == inputs.self.nixosModules
         && args.packages == inputs.self.packages.${pkgs.stdenv.hostPlatform.system}
         && args.formatter == inputs.self.formatter.${pkgs.stdenv.hostPlatform.system}
-        && builtins.attrNames args.library == [ ];
-      message = "the documentation arguments are derived from the flake: its modules, packages, formatter and an internal-only library";
+        && builtins.attrNames args.library == [ "resultEvals" ];
+      message = "the documentation arguments are derived from the flake: its modules, packages, formatter and public result evaluators";
     }
     {
       assertion =
@@ -546,6 +621,9 @@ let
         section != null
         && section.type == "function"
         && section.language == "nix"
+        && section.returns != null
+        && section.returns.returnType == "attribute set of flake outputs"
+        && lib.hasInfix "client flake's outputs" section.returns.returnDescription
         && lib.hasPrefix "inputs.<flake> {" section.usage
         && lib.all (argument: lib.hasInfix argument.argument section.usage) section.arguments
         && map (argument: argument.argument) section.arguments == builtins.attrNames inputs.self.meta.args
@@ -566,10 +644,29 @@ let
     }
     {
       assertion =
+        let
+          built = inputs.self.lib.internal.documentation.build (
+            args
+            // {
+              flake.meta.args.probe = {
+                description = "value the client's functor returns";
+                type = lib.types.str;
+              };
+            }
+          );
+        in
+        indexOf "Usage" built.sections == null
+        && lib.any (
+          problem: lib.hasInfix "meta.args" problem && lib.hasInfix "__functor" problem
+        ) built.problems;
+      message = "a flake that declares meta.args without a __functor gets no Usage section and reports a documentation problem";
+    }
+    {
+      assertion =
         renderedNested == [
           "printf '%s\n\n' '<a id=\"probe\"></a>' >> $out/README.md"
           "printf '%s\n\n' '### probe' >> $out/README.md"
-          "printf '```%s\n%s\n```\n\n' sh 'nix run .#probe' >> $out/README.md"
+          "printf '```%s\\n%s\\n```\\n\\n' sh 'nix run .#probe' >> $out/README.md"
           "printf '*Type:* %s\n\n' template >> $out/README.md"
         ];
       message = "a section nested in another renders one heading level deeper, with the language on the fence and its type stated";
@@ -629,23 +726,193 @@ let
         in
         section != null
         &&
-          section.examples == [
-            {
-              call = "lib.add { a = 1; b = 2; }";
-              result = "3";
-            }
+          map (block: block.text) section.blocks == [
+            "lib.add { a = 1; b = 2; }"
+            "3"
           ]
+        && (lib.head section.blocks).language == "nix"
+        && (lib.head section.blocks).format == true
+        && (lib.head section.blocks).fallback == false
+        && (lib.last section.blocks).language == "nix"
+        && (lib.last section.blocks).format == true
+        && (lib.last section.blocks).fallback == true
         && section.description == "Adds one and two."
         && map (child: child.title) section.sections == [ "alpha" ]
         &&
-          (lib.head section.sections).examples == [
-            {
-              call = "lib.add { a = 10; b = 5; }";
-              result = "15";
-            }
+          map (block: block.text) (lib.head section.sections).blocks == [
+            "lib.add { a = 10; b = 5; }"
+            "15"
           ]
         && (lib.head section.sections).description == "Adds ten and five.";
       message = "a function's examples take an attribute set of named args or a list of positional args, invoke the functor to evaluate each result, and render the derived call and result under the default heading or titled child sections";
+    }
+    {
+      assertion =
+        let
+          file = lib.findFirst (file: file.relative == "lib/README.md") null documentation.files;
+          format = indexOf "format" resultEvals.sections;
+          lines = inputs.self.lib.internal.section.render {
+            depth = 4;
+            formatter = "";
+            s = format;
+          };
+          module = indexOf "module" resultEvals.sections;
+          moduleExamples = indexOf "examples" module.sections;
+          public = indexOf "Public" file.sections;
+          resultEvals = indexOf "resultEvals" public.sections;
+        in
+        format.returns != null
+        && format.returns.returnType == "typed code block returned to the documentation renderer"
+        && lib.hasInfix "typed code block" format.returns.returnDescription
+        && lib.any (line: lib.hasInfix "*Returns:*" line) lines
+        &&
+          lib.all
+            (
+              name:
+              let
+                entry = indexOf name resultEvals.sections;
+                examples = indexOf "examples" entry.sections;
+              in
+              examples != null
+              && map (block: block.text) examples.blocks != [ ]
+              && lib.hasInfix "lib.resultEvals.${name}" (lib.head examples.blocks).text
+            )
+            [
+              "arguments"
+              "format"
+              "module"
+              "flakeOutputs"
+              "value"
+            ]
+        && lib.hasInfix "lib.resultEvals.module" (lib.head moduleExamples.blocks).text
+        && lib.hasInfix "<function>" (lib.head moduleExamples.blocks).text
+        && lib.hasInfix "resultEvalProbe = {" (lib.elemAt moduleExamples.blocks 1).text
+        && lib.hasInfix "enabled = true;" (lib.elemAt moduleExamples.blocks 1).text;
+      message = "resultEvals entries declare meta.returns types and descriptions, render a Returns line, and document default examples, with module declaring and configuring an option in lib/README.md";
+    }
+    {
+      assertion =
+        let
+          examples = indexOf "examples" section.sections;
+          result = lib.elemAt examples.blocks 1;
+          section = inputs.self.lib.internal.document.function {
+            fn = inputs.self.lib.resultEvals.flakeOutputs;
+            name = "flakeOutputs";
+            namespace = "lib";
+          };
+        in
+        section.returns != null
+        && result.language == "nix"
+        && lib.hasInfix "packages" result.text
+        && lib.hasInfix "nixosConfigurations" result.text
+        && lib.hasInfix "nixosModules" result.text
+        && lib.hasInfix "templates" result.text
+        && lib.hasInfix "lib" result.text
+        && lib.hasInfix "resultEvals" result.text
+        && lib.hasInfix "sample" result.text;
+      message = "the flakeOutputs result evaluator summarizes packages, configurations, modules and templates as a Nix code block";
+    }
+    {
+      assertion =
+        let
+          inherit (moduleExample) blocks;
+          examples = indexOf "examples" value.sections;
+          file = lib.findFirst (file: file.relative == "lib/README.md") null documentation.files;
+          moduleExample = lib.findFirst (entry: entry.title == "module") null examples.sections;
+          public = indexOf "Public" file.sections;
+          resultEvals = indexOf "resultEvals" public.sections;
+          value = indexOf "value" resultEvals.sections;
+        in
+        moduleExample != null
+        && lib.length blocks == 2
+        && (lib.elemAt blocks 0).language == "nix"
+        && lib.hasInfix "lib.resultEvals.value" (lib.elemAt blocks 0).text
+        && (lib.elemAt blocks 1).language == "text"
+        && (lib.elemAt blocks 1).format == false
+        && lib.hasInfix "<function>" (lib.elemAt blocks 1).text;
+      message = "the value resultEvals example for the module function renders the verbatim function placeholder, showing the difference from evaluating the module configuration";
+    }
+    {
+      assertion =
+        let
+          section = inputs.self.lib.internal.document.function {
+            fn = {
+              __functor = _self: _: 1;
+              meta = {
+                args.value = { };
+                description = "Has a non-function argsEval.";
+                examples.default = {
+                  args.value = 1;
+                  argsEval = 1;
+                };
+              };
+            };
+            name = "badArgsEval";
+            namespace = "lib";
+          };
+        in
+        lib.any (problem: lib.hasInfix "argsEval is not a function" problem) section.problems;
+      message = "an example argsEval must be a function";
+    }
+    {
+      assertion =
+        let
+          section = inputs.self.lib.internal.document.function {
+            fn = {
+              __functor = _self: _: 1;
+              meta = {
+                args.value = { };
+                description = "Has an argsEval returning malformed target and args.";
+                examples.default = {
+                  args.value = 1;
+                  argsEval = _: {
+                    args = 1;
+                    target = 1;
+                  };
+                };
+              };
+            };
+            name = "badArgsEvalReturn";
+            namespace = "lib";
+          };
+        in
+        lib.any (problem: lib.hasInfix "must return a string target" problem) section.problems
+        && lib.any (
+          problem: lib.hasInfix "args is not a Nix resultEvals typed code block" problem
+        ) section.problems;
+      message = "an example argsEval must return a string target and a Nix resultEvals typed code block in args";
+    }
+    {
+      assertion =
+        !(builtins.tryEval
+          (inputs.self.lib.resultEvals.arguments {
+            inheritArgs = [ "missing" ];
+            value.present = 1;
+          }).__docResultBlock.text
+        ).success;
+      message = "resultEvals.arguments rejects an inheritArgs name that value does not supply";
+    }
+    {
+      assertion =
+        let
+          section = inputs.self.lib.internal.document.function {
+            fn = {
+              __functor = _self: _: 1;
+              meta = {
+                args.value = { };
+                description = "Has a free-form call override.";
+                examples.default = {
+                  args.value = 1;
+                  call = "lib.badCall { value = 2; }";
+                };
+              };
+            };
+            name = "badCall";
+            namespace = "lib";
+          };
+        in
+        lib.any (problem: lib.hasInfix "call is not supported" problem) section.problems;
+      message = "the free-form call override is rejected so rendered calls come from args";
     }
     {
       assertion =
@@ -660,11 +927,9 @@ let
         in
         section != null
         &&
-          section.examples == [
-            {
-              call = "lib.positionalAdd 1 2";
-              result = "3";
-            }
+          map (block: block.text) section.blocks == [
+            "lib.positionalAdd 1 2"
+            "3"
           ]
         && section.description == "Adds one and two.";
       message = "a function with positional meta.args takes a list of args, invoking the curried functor to derive the call text and result";
@@ -682,13 +947,305 @@ let
         in
         section != null
         &&
-          section.examples == [
-            {
-              call = "lib.greet { name = \"world\"; }";
-              result = "\"hello world\"";
-            }
+          map (block: block.text) section.blocks == [
+            "lib.greet { name = \"world\"; }"
+            "\"hello world\""
           ];
       message = "a function example returning a string renders its result as quoted Nix source";
+    }
+    {
+      assertion =
+        let
+          inherit ((lib.last section.blocks)) text;
+          section =
+            indexOf "examples"
+              (inputs.self.lib.internal.document.function {
+                inherit pkgs;
+                flake = inputs.self;
+                fn = functionFixture.moduleConfig;
+                name = "moduleConfig";
+                namespace = "lib";
+              }).sections;
+        in
+        section != null
+        && lib.hasPrefix "{" text
+        && lib.hasInfix "docsProbe" text
+        && lib.hasInfix "enabled = true" text
+        && !(lib.hasInfix "<function" text);
+      message = "a function example whose result is a NixOS module is evaluated with the module documentation harness and renders the configuration it produces for the options it introduces";
+    }
+    {
+      assertion =
+        let
+          inherit ((lib.last section.blocks)) text;
+          decl = functionFixture.greet // {
+            meta = functionFixture.greet.meta // {
+              examples.default = {
+                args.name = "world";
+                resultEval =
+                  {
+                    args,
+                    value,
+                    ...
+                  }:
+                  {
+                    greeting = value;
+                    who = args.name;
+                  };
+              };
+            };
+          };
+          section =
+            indexOf "examples"
+              (inputs.self.lib.internal.document.function {
+                inherit pkgs;
+                fn = decl;
+                name = "greet";
+                namespace = "lib";
+              }).sections;
+        in
+        lib.hasInfix "greeting = \"hello world\"" text && lib.hasInfix "who = \"world\"" text;
+      message = "a function example can supply its own result evaluator function, which receives the evaluated value and example context and returns the value to pretty-print";
+    }
+    {
+      assertion =
+        let
+          inherit ((lib.last section.blocks)) text;
+          decl = functionFixture.greet // {
+            meta = functionFixture.greet.meta // {
+              examples.default = {
+                args.name = "world";
+                resultEval = inputs.self.lib.resultEvals.value;
+              };
+            };
+          };
+          section =
+            indexOf "examples"
+              (inputs.self.lib.internal.document.function {
+                fn = decl;
+                name = "greet";
+                namespace = "lib";
+              }).sections;
+        in
+        text == "\"hello world\"";
+      message = "the public value result evaluator can be assigned to resultEval and renders the function result unchanged";
+    }
+    {
+      assertion =
+        let
+          inherit ((lib.last section.blocks)) text;
+          decl = functionFixture.moduleConfig // {
+            meta = functionFixture.moduleConfig.meta // {
+              examples.default = {
+                args.enabled = true;
+                resultEval = inputs.self.lib.resultEvals.module;
+              };
+            };
+          };
+          section =
+            indexOf "examples"
+              (inputs.self.lib.internal.document.function {
+                inherit pkgs;
+                flake = inputs.self;
+                fn = decl;
+                name = "moduleConfig";
+                namespace = "lib";
+              }).sections;
+        in
+        lib.hasInfix "docsProbe" text && lib.hasInfix "enabled = true" text;
+      message = "the public module result evaluator can be assigned to resultEval and renders the configuration the returned module produces";
+    }
+    {
+      assertion =
+        let
+          inherit ((lib.last section.blocks)) text;
+          decl = {
+            __functor = _self: _: {
+              alpha = 1;
+              beta = "two";
+            };
+            meta = {
+              args = { };
+              description = "Returns an attribute set for the format result evaluator.";
+              examples.default = {
+                args = { };
+                resultEval = inputs.self.lib.resultEvals.format;
+              };
+            };
+          };
+          section =
+            indexOf "examples"
+              (inputs.self.lib.internal.document.function {
+                fn = decl;
+                name = "attributes";
+                namespace = "lib";
+              }).sections;
+        in
+        lib.hasPrefix "{" text && lib.hasInfix "alpha = 1" text && lib.hasInfix "beta = \"two\"" text;
+      message = "the public format result evaluator pretty-prints a returned attrset as raw Nix text instead of quoting the text";
+    }
+    {
+      assertion =
+        let
+          decl = {
+            __functor =
+              _self: _: x:
+              x + 1;
+            meta = {
+              args = { };
+              description = "Returns a non-module function.";
+              examples.default.args = { };
+            };
+          };
+          lines = inputs.self.lib.internal.section.render {
+            depth = 4;
+            formatter = lib.getExe inputs.self.formatter.${pkgs.stdenv.hostPlatform.system};
+            s = section;
+          };
+          result = lib.last section.blocks;
+          section =
+            indexOf "examples"
+              (inputs.self.lib.internal.document.function {
+                fn = decl;
+                name = "returnsFunction";
+                namespace = "lib";
+              }).sections;
+        in
+        result.language == "text"
+        && result.format == false
+        && lib.hasInfix "<function" result.text
+        && lib.any (line: lib.hasInfix " text " line && lib.hasInfix "<function" line) lines
+        && !(lib.any (line: lib.hasInfix "formatCode" line && lib.hasInfix "<function" line) lines);
+      message = "a non-module function result is a verbatim code block: it renders under a text fence without being passed through the formatter";
+    }
+    {
+      assertion =
+        let
+          decl = {
+            __functor =
+              _self: _:
+              {
+                x,
+                y ? 2,
+              }:
+              x + y;
+            meta = {
+              args = { };
+              description = "Returns a non-module function with arguments.";
+              examples.default.args = { };
+            };
+          };
+          lines = inputs.self.lib.internal.section.render {
+            depth = 4;
+            formatter = lib.getExe inputs.self.formatter.${pkgs.stdenv.hostPlatform.system};
+            s = section;
+          };
+          result = lib.last section.blocks;
+          section =
+            indexOf "examples"
+              (inputs.self.lib.internal.document.function {
+                fn = decl;
+                name = "returnsFormalFunction";
+                namespace = "lib";
+              }).sections;
+        in
+        result.language == "text"
+        && result.format == false
+        && result.text == "<function, args: {x, y?}>"
+        && lib.any (line: lib.hasInfix " text " line && lib.hasInfix "<function, args: {x, y?}>" line) lines
+        && !(lib.any (line: lib.hasInfix "formatCode" line && lib.hasInfix "<function, args:" line) lines);
+      message = "a non-module function result with arguments renders its formal arguments verbatim under a text fence without invoking the formatter";
+    }
+    {
+      assertion =
+        let
+          examples = indexOf "examples" made.sections;
+          made = inputs.self.lib.internal.section.make {
+            examples = {
+              default = {
+                blocks = [
+                  {
+                    fallback = false;
+                    format = true;
+                    language = "nix";
+                    text = "default block";
+                  }
+                ];
+                description = "Default example description.";
+              };
+              extra = {
+                blocks = [
+                  {
+                    format = false;
+                    language = "text";
+                    text = "extra block";
+                  }
+                ];
+                description = "Extra example description.";
+              };
+            };
+            title = "probe";
+            usage = "";
+          };
+        in
+        examples != null
+        && examples.title == "examples"
+        && examples.description == "Default example description."
+        && map (block: block.text) examples.blocks == [ "default block" ]
+        && map (child: child.title) examples.sections == [ "extra" ]
+        && map (block: block.text) (lib.head examples.sections).blocks == [ "extra block" ]
+        && (lib.head (lib.head examples.sections).blocks).format == false;
+      message = "section.examples adds a child section titled examples, renders the default example inline, and makes every other example a titled child subsection";
+    }
+    {
+      assertion =
+        let
+          decl = {
+            __functor =
+              _self: _:
+              {
+                lib,
+                ...
+              }:
+              throw "probe module failure ${lib.trivial.release}";
+            meta = {
+              args = { };
+              description = "Builds a module whose evaluation fails.";
+              examples.default.args = { };
+            };
+          };
+          section = inputs.self.lib.internal.document.function {
+            inherit pkgs;
+            flake = inputs.self;
+            fn = decl;
+            name = "brokenModule";
+            namespace = "lib";
+          };
+        in
+        !(builtins.tryEval section.problems).success;
+      message = "a module result whose evaluation fails propagates as an evaluation failure instead of rendering a partial configuration";
+    }
+    {
+      assertion =
+        let
+          decl = functionFixture.moduleConfig // {
+            meta = functionFixture.moduleConfig.meta // {
+              examples.default = {
+                args.enabled = true;
+                resultEval = "bogus";
+              };
+            };
+          };
+          section = inputs.self.lib.internal.document.function {
+            inherit pkgs;
+            fn = decl;
+            name = "moduleConfig";
+            namespace = "lib";
+          };
+        in
+        lib.any (problem: lib.hasInfix "resultEval is not a function" problem) section.problems
+        && !(lib.any (child: child.title == "examples") section.sections);
+      message = "a non-function resultEval is reported as a documentation problem and renders no example";
     }
     {
       assertion =
@@ -766,7 +1323,10 @@ let
           lib.hasPrefix "formatted=$(formatCode nix " line && lib.hasInfix "lib.add { a = 1; b = 2; }" line
         ) lines
         && lib.any (
-          line: lib.hasPrefix "formatted=$(formatCode nix " line && lib.hasInfix "formatCode nix 3)" line
+          line:
+          lib.hasPrefix "formatted=$(formatCode nix " line
+          && lib.hasInfix "formatCode nix 3 2>/dev/null" line
+          && lib.hasInfix "formatted=3" line
         ) lines
         && lib.any (
           line:
@@ -1004,7 +1564,10 @@ let
             };
           };
         in
-        builtins.isFunction built.zFn && builtins.isAttrs built.aSelf;
+        builtins.isAttrs built.zFn
+        && (built.zFn ? __functor)
+        && (built.zFn ? meta)
+        && builtins.isAttrs built.aSelf;
       message = "a self-referential export does not overflow the walk: the depth bound stops it and the cycle is left as it was";
     }
     {

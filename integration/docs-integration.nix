@@ -160,6 +160,10 @@ in
     grep -q '^lib.combine {$' lib/README.md || fail "all-types: the function example call is not formatted by the flake formatter"
     grep -q '^  a = 1;$' lib/README.md || fail "all-types: the formatted function example call is missing its first argument"
     grep -q '^  b = 2;$' lib/README.md || fail "all-types: the formatted function example call is missing its second argument"
+    grep -q '^## moduleOption$' lib/README.md || fail "all-types: lib/README.md documents no module-returning function"
+    grep -q 'allTypesProbe' lib/README.md || fail "all-types: a function example returning a module does not render the configuration the module produces"
+    grep -q '^## attributes$' lib/README.md || fail "all-types: lib/README.md documents no function using the format result evaluator"
+    grep -q '^  alpha = 1;$' lib/README.md || fail "all-types: the format result evaluator does not pretty-print and format the returned attrset"
 
     nix eval --json "path:$PWD#lib.double" --apply 'f: builtins.isFunction f' 2>/dev/null | grep -q true || fail "all-types: a documented function is published as a plain lambda, so builtins.isFunction holds"
     nix eval --json "path:$PWD#lib.double" --apply 'f: f { x = 3; }' 2>/dev/null | grep -q 6 || fail "all-types: the published function returns what the declaration it documents returns"

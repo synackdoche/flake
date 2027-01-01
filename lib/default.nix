@@ -24,42 +24,9 @@ let
       flake ? null,
     }:
     let
-      baseline =
-        (lib.evalModules {
-          modules = [
-            harness
-            metaOptions
-          ];
-          specialArgs = moduleArgs;
-        }).options;
-      # Consumers apply the flake's own overlays before evaluating its modules,
-      # so the documentation harness must too: without them a module's option
-      # defaults cannot be rendered, and the fallback chain below has nothing to
-      # fall back to.
-      documentedPkgs =
-        if flake == null || !(flake ? overlays) || flake.overlays == { } then
-          pkgs
-        else
-          import inputs.nixpkgs {
-            config = pkgs.config or { };
-            overlays = lib.attrValues flake.overlays;
-            system = pkgs.stdenv.hostPlatform.system;
-          };
-      harness =
-        harnesses.${class}
-          or (throw "no documentation harness for module class `${class}`: only ${lib.concatStringsSep ", " (builtins.attrNames harnesses)} are supported");
-      moduleArgs = {
-        # NixOS supplies this through `specialArgs` when it evaluates a real
-        # system; the documentation harness must match, or a module that imports
-        # a profile resolves `modulesPath` through `_module.args` and recurses.
-        modulesPath = "${inputs.nixpkgs.outPath}/nixos/modules";
-        pkgs = documentedPkgs;
-      }
-      // lib.optionalAttrs (flake != null) {
-        inherit flake;
-        inputs = flake.inputs // {
-          self = flake;
-        };
+      inherit (context) baseline harness moduleArgs;
+      context = moduleContext {
+        inherit pkgs class flake;
       };
     in
     modules: moduleName:
@@ -147,27 +114,7 @@ let
         else
           null;
       scoped = scopedIn evaluated.options baseline;
-      scopedIn =
-        tree: inherited:
-        lib.listToAttrs (
-          lib.concatMap (
-            name:
-            let
-              above = inherited.${name} or null;
-              value = tree.${name};
-            in
-            if value ? _type && value._type == "option" then
-              lib.optional (above == null || declaredBy value) { inherit name value; }
-            else
-              let
-                kept = scopedIn value (if above == null then { } else above);
-              in
-              lib.optional (kept != { }) {
-                inherit name;
-                value = kept;
-              }
-          ) (builtins.attrNames tree)
-        );
+      scopedIn = scopeOptions declaredBy;
       # A module is documented at the narrowest scope that can be documented:
       # on its own, then alongside the `configuration` module of the same flake
       # (which normally declares the shared option tree), then alongside every
@@ -191,6 +138,35 @@ let
         in
         if declared == null then { } else declared;
     };
+  defaultResultEval =
+    {
+      pkgs ? null,
+      value,
+      class ? "nixos",
+      flake ? null,
+      ...
+    }:
+    if moduleShaped value then
+      resultEvalsImpl.module {
+        inherit
+          value
+          pkgs
+          flake
+          class
+          ;
+      }
+    else if builtins.isFunction value then
+      {
+        __docResultBlock = {
+          format = false;
+          language = "text";
+          text = lib.generators.toPretty { } value;
+        };
+      }
+    else if builtins.isAttrs value || builtins.isList value then
+      resultEvalsImpl.format { inherit value; }
+    else
+      value;
   descriptionBody =
     description:
     let
@@ -208,6 +184,7 @@ let
         buildDocumentedFunctionImpl =
           { name, value }:
           let
+            acceptsExtraArgs = value.meta.acceptsExtraArgs or false;
             checked =
               spec: argument:
               let
@@ -225,23 +202,31 @@ let
                   argument
               else
                 argument;
+            checkedResult =
+              result:
+              if returns == null || !(returns ? type) || !(returns.type ? check) then
+                result
+              else if !(returns.type.check result) then
+                throw "${name}: result is not ${describe returns}"
+              else
+                result;
             curried =
               let
                 arity = lib.length specs;
                 at = index: checked ((lib.elemAt specs index) // { name = toString index; });
               in
               if arity == 0 then
-                functor
+                checkedResult functor
               else if arity == 1 then
-                a: functor (at 0 a)
+                a: checkedResult (functor (at 0 a))
               else if arity == 2 then
-                a: b: functor (at 0 a) (at 1 b)
+                a: b: checkedResult (functor (at 0 a) (at 1 b))
               else if arity == 3 then
                 a: b: c:
-                functor (at 0 a) (at 1 b) (at 2 c)
+                checkedResult (functor (at 0 a) (at 1 b) (at 2 c))
               else if arity == 4 then
                 a: b: c: d:
-                functor (at 0 a) (at 1 b) (at 2 c) (at 3 d)
+                checkedResult (functor (at 0 a) (at 1 b) (at 2 c) (at 3 d))
               else
                 throw "${name}: more than four positional arguments are not supported by the mixin";
             describe = spec: spec.type.description or "of the declared type";
@@ -249,21 +234,35 @@ let
             named =
               argument:
               let
+                defaultValue =
+                  specName:
+                  let
+                    spec = specs.${specName};
+                  in
+                  if spec ? defaultFromArgs then spec.defaultFromArgs argument else spec.default;
                 missing = lib.filter (
-                  specName: !(builtins.elem specName (builtins.attrNames argument)) && !(specs.${specName} ? default)
+                  specName:
+                  !(builtins.elem specName (builtins.attrNames argument))
+                  && !(specs.${specName} ? default)
+                  && !(specs.${specName} ? defaultFromArgs)
                 ) (builtins.attrNames specs);
                 unknown = lib.subtractLists (builtins.attrNames specs) (builtins.attrNames argument);
               in
-              if unknown != [ ] then
+              if unknown != [ ] && !acceptsExtraArgs then
                 throw "${name}: unexpected argument `${builtins.head unknown}`"
               else if missing != [ ] then
                 throw "${name}: missing argument `${builtins.head missing}`"
               else
-                functor (
-                  lib.mapAttrs (
-                    specName: spec: checked (spec // { name = specName; }) (argument.${specName} or spec.default)
-                  ) specs
+                checkedResult (
+                  functor (
+                    lib.mapAttrs (
+                      specName: spec:
+                      checked (spec // { name = specName; }) (argument.${specName} or (defaultValue specName))
+                    ) specs
+                    // lib.optionalAttrs acceptsExtraArgs (lib.removeAttrs argument (builtins.attrNames specs))
+                  )
                 );
+            returns = value.meta.returns or null;
             specs = value.meta.args or [ ];
           in
           if builtins.isList specs then
@@ -279,8 +278,13 @@ let
             if builtins.isAttrs value && value ? meta && value ? value then
               value.value
             else if builtins.isAttrs value && value ? __functor then
-              buildDocumentedFunctionImpl {
-                inherit name value;
+              value
+              // {
+                __functor =
+                  _self:
+                  buildDocumentedFunctionImpl {
+                    inherit name value;
+                  };
               }
             else if declarationNamespaceImpl 8 value then
               # a namespace of declarations at any depth, such as lib.types.strings
@@ -320,7 +324,7 @@ let
                 type = lib.types.attrs;
               };
             };
-            description = "Builds a real curried function from a documented declaration, so consumers get a plain lambda instead of a functor attribute set and every argument is checked against the type its meta.args entry states.";
+            description = "Builds a real curried function from a documented declaration, so consumers get a plain lambda instead of a functor attribute set and every argument and the return value are checked against the types its meta.args and meta.returns entries state.";
           };
         };
         functions = {
@@ -330,7 +334,7 @@ let
               description = "attribute set of library exports to build, usually the flake's lib output";
               type = lib.types.attrs;
             };
-            description = "Builds every documented declaration in a surface into a real function, and recurses into a namespace of declarations to any depth, leaving exports that declare no meta and hold no declarations untouched.";
+            description = "Wraps every documented declaration in a surface with checked invocation while keeping its meta and callable shape, and recurses into a namespace of declarations to any depth, leaving exports that declare no meta and hold no declarations untouched.";
           };
         };
         namespace = {
@@ -776,8 +780,11 @@ let
           };
         functionImpl =
           {
+            pkgs ? null,
             fn,
             name,
+            class ? "nixos",
+            flake ? null,
             internal ? false,
             namespace ? "lib",
             position ? null,
@@ -785,13 +792,34 @@ let
           }:
           let
             arguments = argumentsOf declared;
-            callText =
-              args:
-              lib.concatStringsSep " " (
-                [ "${namespace}.${name}" ] ++ (if namedArgs then [ (prettyOne args) ] else map prettyOne args)
-              );
             declared = if builtins.isAttrs fn then fn.meta or null else null;
             entries = map (title: prepareExample title examples.${title}) (orderedExampleNames examples);
+            evaluateResult =
+              {
+                args,
+                resultEvalSpec,
+                title,
+                value,
+              }:
+              let
+                callEvaluator =
+                  evaluator: context:
+                  if builtins.isFunction evaluator then evaluator context else evaluator.__functor evaluator context;
+                context = {
+                  inherit
+                    value
+                    args
+                    title
+                    pkgs
+                    flake
+                    class
+                    name
+                    namespace
+                    fn
+                    ;
+                };
+              in
+              builtins.tryEval (callEvaluator resultEvalSpec context);
             examples =
               if declared != null && builtins.isAttrs (declared.examples or null) then declared.examples else { };
             invoke =
@@ -808,6 +836,49 @@ let
               title: example:
               let
                 args = if hasArgs then example.args else (if namedArgs then { } else [ ]);
+                argsEvalAttempted =
+                  if isSet && example ? argsEval && builtins.isFunction example.argsEval then
+                    builtins.tryEval (example.argsEval args)
+                  else
+                    {
+                      success = true;
+                      value = null;
+                    };
+                argsEvalProblems =
+                  lib.optional (
+                    isSet && example ? call
+                  ) "example `${title}` call is not supported; use argsEval so the call cannot drift from args"
+                  ++ lib.optional (
+                    isSet && example ? renderArgs
+                  ) "example `${title}` renderArgs is not supported; use argsEval instead"
+                  ++ lib.optional (
+                    isSet && example ? argsEval && !(builtins.isFunction example.argsEval)
+                  ) "example `${title}` argsEval is not a function"
+                  ++ lib.optionals (isSet && example ? argsEval && builtins.isFunction example.argsEval) (
+                    if !argsEvalAttempted.success then
+                      [ "example `${title}` argsEval failed to evaluate" ]
+                    else if !(builtins.isAttrs argsEvalAttempted.value) then
+                      [ "example `${title}` argsEval must return an attribute set with target and args" ]
+                    else
+                      let
+                        rendered = argsEvalAttempted.value;
+                        unknown = lib.subtractLists [ "target" "args" ] (builtins.attrNames rendered);
+                        validBlock =
+                          rendered ? args
+                          && resultTypes.resultBlock.check rendered.args
+                          && ((rendered.args.__docResultBlock.language or null) == "nix");
+                      in
+                      lib.optional (
+                        unknown != [ ]
+                      ) "example `${title}` argsEval return has unexpected key `${builtins.head unknown}`"
+                      ++ lib.optional (
+                        !(builtins.isString (rendered.target or null))
+                      ) "example `${title}` argsEval must return a string target"
+                      ++ lib.optional (
+                        !validBlock
+                      ) "example `${title}` argsEval args is not a Nix resultEvals typed code block"
+                  );
+                argsEvalValid = argsEvalProblems == [ ];
                 attempted =
                   if callable then
                     builtins.tryEval (invoke args)
@@ -824,6 +895,8 @@ let
                 problems =
                   if failed then
                     throw failureMessage
+                  else if callable && resultEvalValid && !resultAttempted.success then
+                    throw resultFailureMessage
                   else
                     lib.optional (!isSet) "example `${title}` is not an attribute set"
                     ++ lib.optional (isSet && !hasArgs) "example `${title}` states no args, so it cannot be invoked"
@@ -835,7 +908,53 @@ let
                     ++ lib.optional wrongArity "example `${title}` supplies ${toString (lib.length args)} positional arguments, but `${namespace}.${name}` takes ${toString (lib.length arguments)}"
                     ++ lib.optional (
                       isSet && example ? description && !(builtins.isString example.description)
-                    ) "example `${title}` description is not a string";
+                    ) "example `${title}` description is not a string"
+                    ++ argsEvalProblems
+                    ++ resultEvalProblem;
+                resultAttempted =
+                  if callable && resultEvalValid && !failed then
+                    evaluateResult {
+                      inherit title args resultEvalSpec;
+                      inherit (attempted) value;
+                    }
+                  else
+                    {
+                      success = true;
+                      value = null;
+                    };
+                resultBlock =
+                  if failed then
+                    throw failureMessage
+                  else if !resultAttempted.success then
+                    throw resultFailureMessage
+                  else
+                    let
+                      inherit (resultAttempted) value;
+                    in
+                    if builtins.isAttrs value && builtins.isAttrs (value.__docResultBlock or null) then
+                      value.__docResultBlock
+                    else if builtins.isFunction value then
+                      {
+                        format = false;
+                        language = "text";
+                        text = lib.generators.toPretty { } value;
+                      }
+                    else
+                      {
+                        fallback = true;
+                        format = true;
+                        language = "nix";
+                        text = lib.generators.toPretty { } value;
+                      };
+                resultEvalProblem = lib.optional (
+                  isSet
+                  && example ? resultEval
+                  && !(builtins.isFunction resultEvalSpec)
+                  && !(builtins.isAttrs resultEvalSpec && resultEvalSpec ? __functor)
+                ) "example `${title}` resultEval is not a function";
+                resultEvalSpec = if isSet && example ? resultEval then example.resultEval else defaultResultEval;
+                resultEvalValid = resultEvalProblem == [ ];
+                resultFailureMessage = "example `${title}` of ${namespace}.${name} failed to evaluate its result";
                 shapeOk = hasArgs && (if namedArgs then builtins.isAttrs args else builtins.isList args);
                 wrongArity = shapeOk && !namedArgs && lib.length args != lib.length arguments;
               in
@@ -844,18 +963,36 @@ let
                 description =
                   if isSet && builtins.isString (example.description or null) then example.description else "";
                 render =
-                  if callable then
+                  if callable && resultEvalValid && argsEvalValid then
+                    let
+                      result = resultBlock;
+                      text =
+                        if isSet && example ? argsEval then
+                          "${argsEvalAttempted.value.target} ${argsEvalAttempted.value.args.__docResultBlock.text}"
+                        else
+                          renderCall args;
+                    in
                     {
-                      call = callText args;
-                      result = if failed then throw failureMessage else lib.generators.toPretty { } attempted.value;
+                      blocks = [
+                        {
+                          inherit text;
+                          fallback = false;
+                          format = true;
+                          language = "nix";
+                        }
+                      ]
+                      ++ lib.optional ((result.text or "") != "") result;
                     }
                   else
                     null;
               };
             prettyOne = lib.generators.toPretty { multiline = false; };
+            renderCall =
+              args:
+              lib.concatStringsSep " " (
+                [ "${namespace}.${name}" ] ++ (if namedArgs then [ (prettyOne args) ] else map prettyOne args)
+              );
             renderable = lib.filter (entry: entry.render != null) entries;
-            renderableDefault = lib.findFirst (entry: entry.title == "default") null renderable;
-            renderableExtras = lib.filter (entry: entry.title != "default") renderable;
             signature =
               if declared == null then
                 ""
@@ -867,8 +1004,18 @@ let
           section.make {
             inherit internal;
             inherit arguments;
+            inherit sections;
             description = declared.description or "";
             documented = declared != null && declared ? description;
+            examples = lib.listToAttrs (
+              map (entry: {
+                name = entry.title;
+                value = {
+                  inherit (entry) description;
+                  inherit (entry.render) blocks;
+                };
+              }) renderable
+            );
             kind = "function";
             language = "nix";
             problems =
@@ -877,27 +1024,7 @@ let
               ) "meta.examples is not an attribute set keyed by example title"
               ++ lib.concatMap (entry: entry.problems) entries;
             referencedDocs = if declared == null then { } else declared.referencedDocs or { };
-            sections =
-              sections
-              ++ lib.optional (renderable != [ ]) (
-                section.make {
-                  description = if renderableDefault != null then renderableDefault.description else "";
-                  examples = if renderableDefault != null then [ renderableDefault.render ] else [ ];
-                  language = "nix";
-                  sections = map (
-                    entry:
-                    section.make {
-                      inherit (entry) description;
-                      inherit (entry) title;
-                      examples = [ entry.render ];
-                      language = "nix";
-                      usage = "";
-                    }
-                  ) renderableExtras;
-                  title = "examples";
-                  usage = "";
-                }
-              );
+            returns = if declared == null then null else returnsOf declared;
             source = position;
             title = name;
             type = "function";
@@ -1032,8 +1159,16 @@ let
           __functor = _self: functionImpl;
           meta = {
             args = {
+              class = {
+                description = "module class whose documentation harness evaluates module results";
+                type = lib.types.str;
+              };
+              flake = {
+                description = "the documented flake, supplying overlays and inputs when a function example's module result is evaluated";
+                type = lib.types.nullOr lib.types.attrs;
+              };
               fn = {
-                description = "the declaration being documented, carrying meta.description, meta.args when callable, and meta.examples keyed by example title, each entry giving args (an attribute set for named arguments or a list for positional ones) and an optional description, with the default key rendered directly under examples, other keys as titled child sections sorted by title, and each call and result derived by invoking the functor";
+                description = "the declaration being documented, carrying meta.description, meta.args when callable, optional meta.returns naming the type its result must satisfy, and meta.examples keyed by example title, each entry giving args (an attribute set for named arguments or a list for positional ones), optional argsEval function receiving the original args and returning target and args from a result evaluator so the rendered call shares the example's argument keys, an optional description, and optional resultEval function that receives the example context and returns the value or typed code block to render, defaulting to a switch that evaluates module-shaped results with the module documentation harness, renders non-module functions as verbatim text blocks, and pretty-prints other values, with the default key rendered directly under examples, other keys as titled child sections sorted by title, and each call and result derived by invoking the functor";
                 type = lib.types.anything;
               };
               internal = {
@@ -1048,6 +1183,10 @@ let
                 description = "attribute path the function is reachable from, `lib` by default";
                 type = lib.types.str;
               };
+              pkgs = {
+                description = "package set the module documentation harness evaluates module results with";
+                type = lib.types.nullOr lib.types.attrs;
+              };
               position = {
                 description = "{ file, line, path } where the function is bound, null when it is not bound in a source file";
                 type = lib.types.nullOr lib.types.attrs;
@@ -1057,7 +1196,7 @@ let
                 type = lib.types.listOf lib.types.attrs;
               };
             };
-            description = "Documents one exported function from the metadata it declares: how to call it, what it is for, what each argument is, and the worked examples its meta.examples states with their calls and results derived by invoking the functor.";
+            description = "Documents one exported function from the metadata it declares: how to call it, what it is for, what each argument is, and the worked examples its meta.examples states with their calls and results derived by invoking the functor and, for module-shaped results, exercising the returned module with the documentation harness.";
           };
         };
         package = {
@@ -1236,6 +1375,8 @@ let
                         position
                         sections
                         ;
+                      inherit flake;
+                      inherit pkgs;
                       fn = value;
                       name = n;
                     };
@@ -1289,19 +1430,19 @@ let
               };
               sections = group.entries;
             }) groupDocuments;
-            functorArguments = argumentsOf functorMeta;
-            functorMeta =
-              if builtins.isAttrs flake && (flake.meta.args or null) != null then flake.meta else null;
+            functorDeclared = builtins.isAttrs flake && (flake.meta.args or null) != null;
+            functorMeta = if functorDeclared && flake ? __functor then flake.meta else null;
+            functorProblem = lib.optional (
+              functorDeclared && !(flake ? __functor)
+            ) "flake declares meta.args but has no `__functor`, so its call shape cannot be documented";
             functorSection = lib.optional (functorMeta != null) (
-              section.make {
-                arguments = functorArguments;
-                description = functorMeta.description or "";
-                language = "nix";
+              (document.function {
+                fn = flake;
+                name = "<flake>";
+                namespace = "inputs";
+              })
+              // {
                 title = "Usage";
-                type = "function";
-                usage = "inputs.<flake> { ${
-                  lib.concatStringsSep ", " (map (argument: argument.argument) functorArguments)
-                } }";
               }
             );
             groupDocuments =
@@ -1500,7 +1641,14 @@ let
             moduleSection =
               moduleName:
               let
-                defaultExample = lib.findFirst (entry: entry.name == "default") null exampleList;
+                exampleBlocks = entry: [
+                  {
+                    fallback = true;
+                    format = true;
+                    language = "nix";
+                    text = exampleUsage entry.value;
+                  }
+                ];
                 exampleList =
                   let
                     declared = if builtins.isAttrs info.examples then info.examples else { };
@@ -1511,7 +1659,18 @@ let
                   }) (orderedExampleNames declared);
                 exampleUsage =
                   example: if builtins.isString example then example else lib.generators.toPretty { } example;
-                extraExamples = lib.filter (entry: entry.name != "default") exampleList;
+                examples = lib.listToAttrs (
+                  map (entry: {
+                    inherit (entry) name;
+                    value = {
+                      blocks = exampleBlocks entry;
+                      description = "A configuration that satisfies the interface above.";
+                      language = "nix";
+                      problems = inspectExample entry.name entry.value;
+                      type = "example configuration";
+                    };
+                  }) exampleList
+                );
                 info = contributedFor modules moduleName;
                 inspectExample =
                   name: example:
@@ -1542,41 +1701,18 @@ let
               in
               section.make {
                 inherit (info) referencedDocs;
+                inherit examples;
                 description = if info.description != "" then info.description else summary info;
                 documented = info.description != "";
                 kind = "module";
                 language = "nix";
-                sections =
-                  lib.optional (info.names != [ ]) (
-                    section.make {
-                      bodyFile = optionsDoc pkgs 4 info.options;
-                      title = "Options";
-                      usage = "";
-                    }
-                  )
-                  ++ lib.optional (exampleList != [ ]) (
-                    section.make {
-                      description =
-                        if defaultExample != null then "A configuration that satisfies the interface above." else "";
-                      language = if defaultExample != null then "nix" else "";
-                      problems =
-                        if defaultExample != null then inspectExample defaultExample.name defaultExample.value else [ ];
-                      sections = map (
-                        entry:
-                        section.make {
-                          description = "A configuration that satisfies the interface above.";
-                          language = "nix";
-                          problems = inspectExample entry.name entry.value;
-                          title = entry.name;
-                          type = "example configuration";
-                          usage = exampleUsage entry.value;
-                        }
-                      ) extraExamples;
-                      title = "examples";
-                      type = if defaultExample != null then "example configuration" else "";
-                      usage = if defaultExample != null then exampleUsage defaultExample.value else "";
-                    }
-                  );
+                sections = lib.optional (info.names != [ ]) (
+                  section.make {
+                    bodyFile = optionsDoc pkgs 4 info.options;
+                    title = "Options";
+                    usage = "";
+                  }
+                );
                 source = sourceOf "modules" moduleName;
                 title = moduleName;
                 type = "NixOS module";
@@ -1680,10 +1816,12 @@ let
           {
             inherit sections;
             inherit files;
-            problems = problemsImpl {
-              inherit description requireInternalDocumentation;
-              sections = sections ++ lib.concatMap (group: group.entries) groupDocuments;
-            };
+            problems =
+              problemsImpl {
+                inherit description requireInternalDocumentation;
+                sections = sections ++ lib.concatMap (group: group.entries) groupDocuments;
+              }
+              ++ functorProblem;
             referencedPaths = lib.unique (
               map (entry: entry.path) referencedDocs
               ++ lib.concatMap (
@@ -1721,7 +1859,8 @@ let
               entry:
               entry.section.sections == [ ]
               && entry.section.usage == ""
-              && (entry.section.examples or [ ]) == [ ]
+              && (entry.section.examples or { }) == { }
+              && (entry.section.blocks or [ ]) == [ ]
               && entry.section.body == null
               && entry.section.bodyFile == null
             ) all;
@@ -1878,7 +2017,7 @@ let
             root ? flake.outPath,
           }:
           let
-            library' = flake.libDeclarations or (flake.lib or { });
+            library' = flake.lib or { };
             system = pkgs.stdenv.hostPlatform.system;
             title = description;
           in
@@ -1891,7 +2030,11 @@ let
             description = title;
             formatter = flake.formatter.${system} or null;
             internalLibrary = library'.internal or { };
-            library = builtins.removeAttrs library' [ "internal" ];
+            library = builtins.removeAttrs library' [
+              "__functor"
+              "internal"
+              "types"
+            ];
             modules = flake.nixosModules or { };
             packages = flake.packages.${system} or { };
             referencedDocs = lib.mapAttrsToList (
@@ -2576,12 +2719,14 @@ let
             inherit sections title;
             inherit body;
             arguments = [ ];
+            blocks = [ ];
             bodyFile = null;
             description = "";
             documented = true;
-            examples = [ ];
+            examples = { };
             language = "";
             referencedDocs = { };
+            returns = null;
             source = null;
             tests = [ ];
             type = "";
@@ -2592,21 +2737,49 @@ let
             title,
             usage,
             arguments ? [ ],
+            blocks ? [ ],
             body ? null,
             bodyFile ? null,
             description ? "",
             documented ? true,
-            examples ? [ ],
+            examples ? { },
             internal ? false,
             kind ? null,
             language ? "",
             problems ? [ ],
             referencedDocs ? { },
+            returns ? null,
             sections ? [ ],
             source ? null,
             tests ? [ ],
             type ? "",
           }:
+          let
+            defaultExample = examples.default or null;
+            exampleNames = orderedExampleNames examples;
+            exampleSection =
+              if examples == { } then
+                null
+              else
+                makeImpl (
+                  (if defaultExample == null then { } else defaultExample)
+                  // {
+                    language = if defaultExample == null then "" else defaultExample.language or "";
+                    sections = map (
+                      name:
+                      makeImpl (
+                        examples.${name}
+                        // {
+                          title = name;
+                          usage = "";
+                        }
+                      )
+                    ) (lib.filter (name: name != "default") exampleNames);
+                    title = "examples";
+                    usage = "";
+                  }
+                );
+          in
           {
             inherit
               title
@@ -2618,15 +2791,17 @@ let
               internal
               language
               arguments
+              blocks
               type
               body
               bodyFile
               problems
               referencedDocs
-              sections
+              returns
               source
               tests
               ;
+            sections = sections ++ lib.optional (exampleSection != null) exampleSection;
           };
         renderImpl =
           {
@@ -2637,12 +2812,19 @@ let
           }:
           let
             anchor = "<a id=\"${s.title}\"></a>";
-            codeBlock =
+            esc = lib.escapeShellArg;
+            head = "${lib.concatStringsSep "" (lib.genList (_: "#") depth)} ${s.title}";
+            renderBlock =
               {
                 text,
-                fallback ? false,
+                fallback ? true,
+                format ? true,
+                language ? s.language,
               }:
-              if s.language != "" && formatter != "" then
+              let
+                extension = if builtins.match "[A-Za-z0-9]+" language != null then language else "txt";
+              in
+              if format && language != "" && formatter != "" then
                 [
                   (
                     if fallback then
@@ -2650,22 +2832,10 @@ let
                     else
                       "formatted=$(formatCode ${esc extension} ${esc text}) || exit 1"
                   )
-                  "printf '```%s\\n%s\\n```\\n\\n' ${esc s.language} \"$formatted\" >> $out/README.md"
+                  "printf '```%s\\n%s\\n```\\n\\n' ${esc language} \"$formatted\" >> $out/README.md"
                 ]
               else
-                [ "printf '```%s\\n%s\\n```\\n\\n' ${esc s.language} ${esc text} >> $out/README.md" ];
-            esc = lib.escapeShellArg;
-            exampleCall =
-              example:
-              if builtins.isAttrs example && builtins.isString (example.call or null) then example.call else "";
-            exampleResult =
-              example:
-              if builtins.isAttrs example && builtins.isString (example.result or null) then
-                example.result
-              else
-                "";
-            extension = if builtins.match "[A-Za-z0-9]+" s.language != null then s.language else "txt";
-            head = "${lib.concatStringsSep "" (lib.genList (_: "#") depth)} ${s.title}";
+                [ "printf '```%s\\n%s\\n```\\n\\n' ${esc language} ${esc text} >> $out/README.md" ];
             sourceLink =
               if fromDir != "" && lib.hasPrefix "${fromDir}/" sourcePath then
                 lib.removePrefix "${fromDir}/" sourcePath
@@ -2677,7 +2847,8 @@ let
             "printf '%s\n\n' ${esc anchor} >> $out/README.md"
             "printf '%s\n\n' ${esc head} >> $out/README.md"
           ]
-          ++ lib.optionals (s.usage != "") (codeBlock {
+          ++ lib.optionals (s.usage != "") (renderBlock {
+            inherit (s) language;
             fallback = true;
             text = s.usage;
           })
@@ -2707,6 +2878,14 @@ let
             )
           ]) s.arguments
           ++ lib.optionals (s.arguments != [ ]) [ "printf '\n' >> $out/README.md" ]
+          ++ lib.optionals ((s.returns or null) != null) [
+            (
+              if s.returns.returnDescription != "" then
+                "printf '*Returns:* (`*%s*`): %s\\n\\n' ${esc s.returns.returnType} ${esc s.returns.returnDescription} >> $out/README.md"
+              else
+                "printf '*Returns:* (`*%s*`)\\n\\n' ${esc s.returns.returnType} >> $out/README.md"
+            )
+          ]
           ++ lib.optionals (s.description != "") [
             "printf '%s\n\n' ${esc s.description} >> $out/README.md"
           ]
@@ -2722,13 +2901,7 @@ let
             "cat ${s.bodyFile} >> $out/README.md"
             "printf '\n' >> $out/README.md"
           ]
-          ++ lib.concatMap (
-            example:
-            codeBlock { text = exampleCall example; }
-            ++ lib.optionals ((exampleResult example) != "") (codeBlock {
-              text = exampleResult example;
-            })
-          ) (s.examples or [ ])
+          ++ lib.concatMap renderBlock (s.blocks or [ ])
           ++ lib.concatMap (
             s:
             renderImpl {
@@ -2816,6 +2989,10 @@ let
                 description = "list of { argument, argumentType } describing the call shape";
                 type = lib.types.listOf lib.types.attrs;
               };
+              blocks = {
+                description = "typed code blocks rendered inline after the body: { text, language ? \"nix\", format ? true, fallback ? true }; format = false renders a verbatim block without running the formatter, fallback = false fails the build when formatting fails";
+                type = lib.types.listOf lib.types.attrs;
+              };
               body = {
                 description = "markdown emitted under the title, null when there is none";
                 type = lib.types.nullOr lib.types.str;
@@ -2833,8 +3010,8 @@ let
                 type = lib.types.bool;
               };
               examples = {
-                description = "rendered { call, result } pairs emitted as paired fenced blocks under the section; function declarations author meta.examples entries with args and an optional description, and the call and result are derived from invoking the functor";
-                type = lib.types.listOf lib.types.attrs;
+                description = "attribute set keyed by example title of example section records whose blocks render the examples; the renderer adds a child section titled `examples` with the default example inline and every other example as a titled child subsection";
+                type = lib.types.attrsOf lib.types.attrs;
               };
               internal = {
                 description = "whether the thing belongs to the internal surface, which is published but not part of the flake's contract";
@@ -2851,6 +3028,10 @@ let
               problems = {
                 description = "problems found while documenting this thing, each reported as a check failure";
                 type = lib.types.listOf lib.types.str;
+              };
+              returns = {
+                description = "normalized { returnDescription, returnType } for a function's declared meta.returns, null when it has none";
+                type = lib.types.nullOr lib.types.attrs;
               };
               sections = {
                 description = "child sections, rendered one heading level deeper";
@@ -3069,6 +3250,131 @@ let
       part: if builtins.isList part then "<${builtins.head part}-store-path>" else part
     ) (builtins.split "/nix/store/[a-z0-9]{32}-([A-Za-z0-9._+?-]+)" text);
   metaOptions = ../lib/meta-options.nix;
+  moduleConfiguration =
+    {
+      pkgs ? null,
+      value,
+      class ? "nixos",
+      flake ? null,
+    }:
+    if pkgs == null then
+      throw "rendering a module result requires a package set"
+    else
+      let
+        collect =
+          options: config:
+          lib.listToAttrs (
+            lib.concatMap (
+              name:
+              let
+                child = if fetched.success then fetched.value else null;
+                fetched = builtins.tryEval (
+                  if builtins.isAttrs config && config ? ${name} then config.${name} else null
+                );
+                option = options.${name};
+              in
+              if option ? _type && option._type == "option" then
+                lib.optional (fetched.success && child != null) {
+                  inherit name;
+                  value = child;
+                }
+              else
+                let
+                  nested = if builtins.isAttrs child then collect option child else { };
+                in
+                lib.optional (nested != { }) {
+                  inherit name;
+                  value = nested;
+                }
+            ) (builtins.attrNames options)
+          );
+        context = moduleContext {
+          inherit pkgs class flake;
+        };
+        declaresMeta =
+          let
+            probed = builtins.tryEval (
+              (lib.evalModules {
+                modules = [
+                  context.harness
+                  value
+                ];
+                specialArgs = context.moduleArgs;
+              }).options
+                ? meta.description
+            );
+          in
+          probed.success && probed.value;
+        evaluated = lib.evalModules {
+          inherit modules;
+          specialArgs = context.moduleArgs;
+        };
+        introduced = scopeOptions (_: false) evaluated.options context.baseline;
+        modules = [ context.harness ] ++ lib.optional (!declaresMeta) metaOptions ++ [ value ];
+      in
+      collect introduced evaluated.config;
+  moduleContext =
+    {
+      pkgs,
+      class ? "nixos",
+      flake ? null,
+    }:
+    let
+      baseline =
+        (lib.evalModules {
+          modules = [
+            harness
+            metaOptions
+          ];
+          specialArgs = moduleArgs;
+        }).options;
+      # Consumers apply the flake's own overlays before evaluating its modules,
+      # so the documentation harness must too: without them a module's option
+      # defaults cannot be rendered, and the fallback chain below has nothing to
+      # fall back to.
+      documentedPkgs =
+        if flake == null || !(flake ? overlays) || flake.overlays == { } then
+          pkgs
+        else
+          import inputs.nixpkgs {
+            config = pkgs.config or { };
+            overlays = lib.attrValues flake.overlays;
+            system = pkgs.stdenv.hostPlatform.system;
+          };
+      harness =
+        harnesses.${class}
+          or (throw "no documentation harness for module class `${class}`: only ${lib.concatStringsSep ", " (builtins.attrNames harnesses)} are supported");
+      moduleArgs = {
+        # NixOS supplies this through `specialArgs` when it evaluates a real
+        # system; the documentation harness must match, or a module that imports
+        # a profile resolves `modulesPath` through `_module.args` and recurses.
+        modulesPath = "${inputs.nixpkgs.outPath}/nixos/modules";
+        pkgs = documentedPkgs;
+      }
+      // lib.optionalAttrs (flake != null) {
+        inherit flake;
+        inputs = flake.inputs // {
+          self = flake;
+        };
+      };
+    in
+    {
+      inherit
+        baseline
+        documentedPkgs
+        harness
+        moduleArgs
+        ;
+    };
+  moduleShaped =
+    value:
+    builtins.isFunction value
+    && (
+      let
+        formals = builtins.functionArgs value;
+      in
+      formals ? config || formals ? lib
+    );
   optionMarkdown =
     depth: options:
     let
@@ -3142,6 +3448,50 @@ let
     lib.optionals (attrs ? default) [ "default" ]
     ++ lib.filter (name: name != "default") (lib.attrNames attrs);
   readmeGateDescription = "Fails when a committed README differs from the generated documentation, or when README.md and checks/README.md disagree about a check.";
+  renderArguments =
+    {
+      value,
+      inheritArgs ? [ ],
+      sources ? { },
+    }:
+    let
+      inheritArgsValid = builtins.isList inheritArgs && lib.all builtins.isString inheritArgs;
+      prettyOne = lib.generators.toPretty { multiline = false; };
+      renderNamed =
+        attrs:
+        let
+          duplicate = lib.filter (name: lib.elem name inheritArgs) sourceNames;
+          missing = lib.filter (name: !(builtins.hasAttr name attrs)) (inheritArgs ++ sourceNames);
+          rendered = lib.mapAttrsToList (
+            name: item:
+            if lib.elem name inheritArgs then
+              "inherit ${name};"
+            else
+              "${name} = ${if builtins.hasAttr name sources then sources.${name} else prettyOne item};"
+          ) attrs;
+          sourceNames = builtins.attrNames sources;
+        in
+        if missing != [ ] then
+          throw "resultEvals.arguments: argument `${builtins.head missing}` is not supplied"
+        else if duplicate != [ ] then
+          throw "resultEvals.arguments: argument `${builtins.head duplicate}` is both inherited and sourced"
+        else
+          "{ ${lib.concatStringsSep " " rendered} }";
+      sourcesValid = builtins.isAttrs sources && lib.all builtins.isString (builtins.attrValues sources);
+    in
+    if !inheritArgsValid then
+      throw "resultEvals.arguments: inheritArgs must be a list of strings"
+    else if !sourcesValid then
+      throw "resultEvals.arguments: sources must be an attribute set of strings"
+    else if builtins.isAttrs value then
+      renderNamed value
+    else if builtins.isList value then
+      if inheritArgs != [ ] || sources != { } then
+        throw "resultEvals.arguments: inheritArgs and sources only apply to named arguments"
+      else
+        lib.concatStringsSep " " (map prettyOne value)
+    else
+      throw "resultEvals.arguments: value must be an attribute set or list";
   renderPath = path: lib.concatStringsSep "." path;
   renderTestLinks =
     { tests }:
@@ -3153,6 +3503,138 @@ let
         else
           test.test
       ) tests
+    );
+  resultEvalsImpl = {
+    arguments =
+      {
+        value,
+        inheritArgs ? [ ],
+        sources ? { },
+        ...
+      }:
+      {
+        __docResultBlock = {
+          fallback = false;
+          format = true;
+          language = "nix";
+          text = renderArguments {
+            inherit
+              inheritArgs
+              sources
+              value
+              ;
+          };
+        };
+      };
+    flakeOutputs =
+      { value, ... }:
+      if builtins.isAttrs value then
+        {
+          __docResultBlock = {
+            fallback = true;
+            format = true;
+            language = "nix";
+            text = lib.generators.toPretty { } (summarizeFlakeOutputs value);
+          };
+        }
+      else
+        throw "resultEvals.flakeOutputs expects a flake outputs attribute set";
+    format =
+      { value, ... }:
+      {
+        __docResultBlock = {
+          fallback = true;
+          format = true;
+          language = "nix";
+          text = lib.generators.toPretty { } value;
+        };
+      };
+    module =
+      {
+        pkgs ? resultExamplePkgs,
+        value,
+        class ? "nixos",
+        flake ? null,
+        ...
+      }:
+      moduleConfiguration {
+        inherit
+          value
+          pkgs
+          flake
+          class
+          ;
+      };
+    value = { value, ... }: value;
+  };
+  resultExamplePkgs = inputs.nixpkgs.legacyPackages.${builtins.head lib.systems.flakeExposed};
+  resultTypes = {
+    moduleConfiguration = lib.types.mkOptionType {
+      check = builtins.isAttrs;
+      description = "module configuration attribute set";
+      name = "module-configuration";
+    };
+    outputs = lib.types.mkOptionType {
+      check = builtins.isAttrs;
+      description = "attribute set of flake outputs";
+      name = "flake-outputs";
+    };
+    resultBlock = lib.types.mkOptionType {
+      check =
+        value:
+        builtins.isAttrs value
+        && builtins.isAttrs (value.__docResultBlock or null)
+        && (
+          let
+            block = value.__docResultBlock;
+          in
+          builtins.isString (block.text or null)
+          && builtins.isString (block.language or null)
+          && builtins.isBool (block.format or null)
+          && builtins.isBool (block.fallback or true)
+        );
+      description = "typed code block returned to the documentation renderer";
+      name = "result-block";
+    };
+    resultValue = lib.types.mkOptionType {
+      check = _: true;
+      description = "any value returned by a function example result evaluator";
+      name = "result-value";
+    };
+  };
+  returnsOf =
+    declared:
+    if builtins.isAttrs (declared.returns or null) then
+      {
+        returnDescription = declared.returns.description or "";
+        returnType =
+          let
+            type = declared.returns.type or null;
+          in
+          if builtins.isAttrs type then type.description or "" else "";
+      }
+    else
+      null;
+  scopeOptions =
+    declaredBy: tree: inherited:
+    lib.listToAttrs (
+      lib.concatMap (
+        name:
+        let
+          above = inherited.${name} or null;
+          value = tree.${name};
+        in
+        if value ? _type && value._type == "option" then
+          lib.optional (above == null || declaredBy value) { inherit name value; }
+        else
+          let
+            kept = scopeOptions declaredBy value (if above == null then { } else above);
+          in
+          lib.optional (kept != { }) {
+            inherit name;
+            value = kept;
+          }
+      ) (builtins.attrNames tree)
     );
   stripIndent =
     lines:
@@ -3168,6 +3650,64 @@ let
       width = if meaningful == [ ] then 0 else lib.foldl' lib.min 999999 (map indentOf meaningful);
     in
     map stripped lines;
+  summarizeFlakeOutputs =
+    value:
+    let
+      isAttrset = item: builtins.isAttrs item && !(item ? outPath);
+      isSystemMap =
+        item: isAttrset item && lib.any (system: builtins.hasAttr system item) lib.systems.flakeExposed;
+      leaf =
+        _name: item:
+        if builtins.isFunction item then
+          "<function>"
+        else if builtins.isAttrs item && item ? outPath then
+          "<package>"
+        else if builtins.isAttrs item then
+          builtins.attrNames item
+        else
+          item;
+      summarize =
+        name: item:
+        if isSystemMap item then
+          builtins.mapAttrs (_system: child: summarizeSystem name child) item
+        else if name == "lib" && isAttrset item then
+          summarizeLib 2 item
+        else if isAttrset item then
+          builtins.attrNames item
+        else
+          leaf name item;
+      summarizeLib =
+        depth: item:
+        if builtins.isFunction item then
+          "<function>"
+        else if builtins.isAttrs item && item ? outPath then
+          "<package>"
+        else if builtins.isAttrs item && item ? __functor then
+          "<function>"
+        else if builtins.isAttrs item && item ? _type then
+          "<type>"
+        else if builtins.isAttrs item then
+          if depth == 0 then
+            builtins.attrNames item
+          else
+            builtins.mapAttrs (_: child: summarizeLib (depth - 1) child) item
+        else
+          item;
+      summarizeSystem =
+        name: item:
+        if name == "formatter" then
+          "<package>"
+        else if name == "legacyPackages" then
+          "<package set>"
+        else if isAttrset item then
+          builtins.attrNames item
+        else
+          leaf name item;
+      summarized = lib.mapAttrs summarize (
+        lib.filterAttrs (name: _: !(lib.hasPrefix "_" name) && name != "meta") value
+      );
+    in
+    lib.filterAttrs (_: summary: summary != [ ] && summary != { }) summarized;
   takeWhile = predicate: list: lib.take (firstFalse predicate list) list;
   words =
     text:
@@ -3192,9 +3732,187 @@ let
       )
     );
 in
-# The whole library is internal: consumers call the base flake directly, and the callable mixin supplies the
-# documentation arguments, the gates, the pre-commit hook set and the development shell, so nothing needs to be
-# public on the library itself.
+# Consumers pass the public result evaluators into function example metadata and use the result value types when
+# declaring meta.returns, while the rest of the library stays internal because consumers call the base flake
+# directly and the callable mixin supplies the documentation arguments, the gates, the pre-commit hook set and the
+# development shell.
 {
   internal = everything;
+  resultEvals = {
+    arguments = {
+      __functor = _self: resultEvalsImpl.arguments;
+      meta = {
+        acceptsExtraArgs = true;
+        args = {
+          inheritArgs = {
+            default = [ ];
+            description = "argument names rendered as inherited bindings";
+            type = lib.types.listOf lib.types.str;
+          };
+          sources = {
+            default = { };
+            description = "argument names mapped to rendered Nix expressions";
+            type = lib.types.attrsOf lib.types.str;
+          };
+          value = {
+            description = "the invocation arguments to render";
+            type = lib.types.anything;
+          };
+        };
+        description = "Renders invocation arguments as a Nix code block, with optional inherited bindings or sourced expressions, always taking the argument names from the supplied value.";
+        examples.default = {
+          args = {
+            inheritArgs = [ "alpha" ];
+            value = {
+              alpha = 1;
+              beta = "two";
+            };
+          };
+          description = "Render one argument as an inherited binding and another as a value.";
+        };
+        returns = {
+          description = "A typed Nix code block rendering the invocation arguments.";
+          type = resultTypes.resultBlock;
+        };
+      };
+    };
+    flakeOutputs = {
+      __functor = _self: resultEvalsImpl.flakeOutputs;
+      meta = {
+        acceptsExtraArgs = true;
+        args.value = {
+          description = "the flake outputs the function example returned";
+          type = resultTypes.outputs;
+        };
+        description = "Summarizes flake outputs by naming their packages, configurations, modules and other outputs without forcing their values.";
+        examples.default = {
+          args.value = {
+            lib.resultEvals.sample.__functor = _self: _: { };
+            nixosConfigurations.example = { };
+            nixosModules.example = { };
+            packages.x86_64-linux = {
+              demo = { };
+              hello = { };
+            };
+            templates.minimal = { };
+          };
+          description = "Summarize packages, configurations, modules and templates outputs.";
+        };
+        returns = {
+          description = "A typed Nix code block summarizing the returned flake outputs.";
+          type = resultTypes.resultBlock;
+        };
+      };
+    };
+    format = {
+      __functor = _self: resultEvalsImpl.format;
+      meta = {
+        acceptsExtraArgs = true;
+        args.value = {
+          description = "the value the function example returned";
+          type = lib.types.anything;
+        };
+        description = "Pretty-prints the function example's value; the documentation build runs the flake formatter over the resulting block.";
+        examples.default = {
+          args.value = {
+            alpha = 1;
+            beta = "two";
+          };
+          description = "Pretty-print an attribute set as a Nix code block.";
+        };
+        returns = {
+          description = "A typed code block record wrapping the pretty-printed result for the documentation renderer.";
+          type = resultTypes.resultBlock;
+        };
+      };
+    };
+    module = {
+      __functor = _self: resultEvalsImpl.module;
+      meta = {
+        acceptsExtraArgs = true;
+        args = {
+          class = {
+            default = "nixos";
+            description = "module class whose documentation harness evaluates the module";
+            type = lib.types.str;
+          };
+          flake = {
+            default = null;
+            description = "the documented flake, supplying overlays and inputs to the module documentation harness";
+            type = lib.types.nullOr lib.types.attrs;
+          };
+          pkgs = {
+            default = resultExamplePkgs;
+            description = "package set the module documentation harness evaluates with";
+            type = lib.types.nullOr lib.types.attrs;
+          };
+          value = {
+            description = "the NixOS module the function example returned";
+            type = lib.types.anything;
+          };
+        };
+        description = "Evaluates a returned NixOS module with the existing module documentation harness.";
+        examples.default = {
+          args.value = _: {
+            config.resultEvalProbe.enabled = true;
+            options.resultEvalProbe.enabled = lib.mkOption {
+              default = false;
+              description = "Whether the probe option is enabled.";
+              type = lib.types.bool;
+            };
+          };
+          argsEval = args: {
+            args = resultEvalsImpl.arguments { value = args; };
+            target = "lib.resultEvals.module";
+          };
+          description = "Evaluate a module that declares an option and configures it, rendering the configuration it introduces.";
+        };
+        returns = {
+          description = "The configuration the returned module produces for the options it introduces.";
+          type = resultTypes.moduleConfiguration;
+        };
+      };
+    };
+    value = {
+      __functor = _self: resultEvalsImpl.value;
+      meta = {
+        acceptsExtraArgs = true;
+        args.value = {
+          description = "the value the function example returned";
+          type = lib.types.anything;
+        };
+        description = "Hands the function example's result to the renderer so it chooses the code block type and pretty-prints it.";
+        examples = {
+          default = {
+            args.value = {
+              alpha = 1;
+              beta = "two";
+            };
+            description = "Return an attribute set unchanged for the renderer to pretty-print.";
+          };
+          module = {
+            args.value = _: {
+              config.resultEvalProbe.enabled = true;
+              options.resultEvalProbe.enabled = lib.mkOption {
+                default = false;
+                description = "Whether the probe option is enabled.";
+                type = lib.types.bool;
+              };
+            };
+            argsEval = args: {
+              args = resultEvalsImpl.arguments { value = args; };
+              target = "lib.resultEvals.value";
+            };
+            description = "Return the module function unchanged; the renderer shows a verbatim function placeholder instead of evaluating its configuration.";
+            resultEval = resultEvalsImpl.value;
+          };
+        };
+        returns = {
+          description = "The function example's returned value, unchanged.";
+          type = resultTypes.resultValue;
+        };
+      };
+    };
+  };
+  types = resultTypes;
 }

@@ -9,18 +9,12 @@
   };
   outputs =
     inputs:
-    let
-      base = inputs.synackdoche-flake {
-        inherit inputs;
-        flakeInputs.ignore = [ "synackdoche-flake" ];
-        systems = [ "x86_64-linux" ];
-      };
-    in
-    base
-    // {
+    inputs.synackdoche-flake {
+      inherit inputs;
       __functor = _: args: {
         inherit (args) probe;
       };
+      flakeInputs.ignore = [ "synackdoche-flake" ];
       meta = {
         args.probe = {
           description = "value the client's own functor returns unchanged, so its call shape states what it adds";
@@ -28,5 +22,6 @@
         };
         description = "Adds a functor of its own on top of the base flake's outputs, so the client's call shape is documented next to them.";
       };
+      systems = [ "x86_64-linux" ];
     };
 }

@@ -21,6 +21,27 @@ let
     outPath = ../fixtures/mixin-client;
   };
   defaultSystems = call { };
+  forwarded = call {
+    __functor = _: args: args;
+    meta = {
+      args.probe = {
+        description = "value the client's functor returns";
+        type = lib.types.str;
+      };
+      description = "client metadata";
+    };
+    systems = [ "x86_64-linux" ];
+  };
+  metaOnly = call {
+    meta = {
+      args.probe = {
+        description = "value the client's functor returns";
+        type = lib.types.str;
+      };
+      description = "client metadata";
+    };
+    systems = [ "x86_64-linux" ];
+  };
   plain = call {
     systems = [ "x86_64-linux" ];
   };
@@ -33,6 +54,15 @@ let
     systems = [ "x86_64-linux" ];
   };
 in
+assert lib.assertMsg
+  ((forwarded.lib.__functor forwarded) { probe = "kept"; } == { probe = "kept"; })
+  "a client's own __functor argument is placed in lib.__functor for blueprint's top-level functor to delegate to";
+assert lib.assertMsg (
+  forwarded.meta.args.probe.description == "value the client's functor returns"
+) "a client's own meta argument is forwarded into the outputs";
+assert lib.assertMsg (
+  !(metaOnly ? __functor)
+) "meta without __functor does not expose blueprint's broken top-level functor";
 assert lib.assertMsg (
   plain.packages.x86_64-linux ? greeting
 ) "the mixin builds the client's packages from the flake root";

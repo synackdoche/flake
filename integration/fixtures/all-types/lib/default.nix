@@ -10,6 +10,20 @@ in
     };
     value = 42;
   };
+  attributes = {
+    __functor = _self: _: {
+      alpha = 1;
+      beta = "two";
+    };
+    meta = {
+      args = { };
+      description = "Returns an attribute set rendered through the formatter result evaluator.";
+      examples.default = {
+        args = { };
+        resultEval = inputs.synackdoche-flake.lib.resultEvals.format;
+      };
+    };
+  };
   combine = {
     __functor = _self: { a, b }: a + b;
     meta = {
@@ -44,6 +58,30 @@ in
       examples.default = {
         args.x = 3;
         description = "Doubles three.";
+      };
+      returns = {
+        description = "double the input value";
+        type = lib.types.int;
+      };
+    };
+  };
+  moduleOption = {
+    __functor = _self: { enabled }: { lib, ... }: {
+      config.allTypesProbe.enabled = enabled;
+      options.allTypesProbe.enabled = lib.mkOption {
+        default = false;
+        type = lib.types.bool;
+      };
+    };
+    meta = {
+      args.enabled = {
+        description = "whether the documented option is enabled";
+        type = lib.types.bool;
+      };
+      description = "Builds a NixOS module that configures a probe option.";
+      examples.default = {
+        args.enabled = true;
+        description = "Enables the probe option.";
       };
     };
   };

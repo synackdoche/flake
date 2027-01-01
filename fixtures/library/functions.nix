@@ -30,6 +30,10 @@
           description = "Adds one and two.";
         };
       };
+      returns = {
+        description = "the sum of the arguments";
+        type = lib.types.int;
+      };
     };
   };
   greet = {
@@ -43,6 +47,26 @@
       examples.default = {
         args.name = "world";
         description = "Greets the world.";
+      };
+    };
+  };
+  moduleConfig = {
+    __functor = _self: { enabled }: { lib, ... }: {
+      config.docsProbe.enabled = enabled;
+      options.docsProbe.enabled = lib.mkOption {
+        default = false;
+        type = lib.types.bool;
+      };
+    };
+    meta = {
+      args.enabled = {
+        description = "whether the documented option is enabled";
+        type = lib.types.bool;
+      };
+      description = "Builds a NixOS module that configures a probe option.";
+      examples.default = {
+        args.enabled = true;
+        description = "Enables the probe option.";
       };
     };
   };
